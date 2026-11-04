@@ -859,8 +859,22 @@ function drawPartySide() {
   if (p.t > 4 && !g.modal) textButton('skip', 'Continue', X + 58, 616, 300, 90, () => { p.t = Math.max(p.t, 17); });
 }
 
+// ---------------- title-screen links ----------------
+const titleLinks = [...document.querySelectorAll('.tlink')];
+let linksOn = null;
+for (const a of titleLinks) {
+  for (const ev of ['pointerdown', 'pointerup', 'click', 'touchstart', 'touchend']) a.addEventListener(ev, e => e.stopPropagation());
+}
+function syncTitleLinks() {
+  const on = g.screen === 'title';
+  if (on === linksOn) return;
+  linksOn = on;
+  for (const a of titleLinks) { a.classList.toggle('on', on); if (!on && document.activeElement === a) canvas.focus(); }
+}
+
 // ---------------- frame ----------------
 function render() {
+  syncTitleLinks();
   g.btns = [];
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';

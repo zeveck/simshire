@@ -40,12 +40,22 @@
   #turn .phone { width: 44px; height: 76px; border: 5px solid #4a3426; border-radius: 10px; animation: rot 2s ease-in-out infinite; }
   @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #4a3426; font: 600 22px Fredoka, sans-serif; }
+  .tlink { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 10px); z-index: 2; display: none; padding: 6px 8px;
+    font: 600 14px Fredoka, "Trebuchet MS", sans-serif; color: #4a3426; text-decoration: none; opacity: 0.7;
+    text-shadow: 0 0 3px #fff4d8, 0 0 6px #fff4d8, 0 1px 0 #fff4d8; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .tlink.on { display: block; }
+  .tlink:hover, .tlink:focus-visible { opacity: 1; text-decoration: underline; }
+  #sn-link { left: calc(env(safe-area-inset-left) + 12px); }
+  #gh-link { right: calc(env(safe-area-inset-right) + 12px); }
+  @media (pointer: coarse), (max-width: 700px) { .tlink { font-size: 11px; padding: 6px; bottom: calc(env(safe-area-inset-bottom) + 4px); } #sn-link { left: calc(env(safe-area-inset-left) + 6px); } #gh-link { right: calc(env(safe-area-inset-right) + 6px); } }
 </style>
 </head>
 <body>
 <div id="safe"></div>
 <div id="loading">Loading Sim Shire…</div>
 <canvas id="game" tabindex="0" aria-label="Sim Shire game"></canvas>
+<a id="sn-link" class="tlink" href="https://synapticnoise.com/">synapticnoise.com</a>
+<a id="gh-link" class="tlink" href="https://github.com/zeveck/simshire" target="_blank" rel="noopener" title="Sim Shire on GitHub: how it was made" aria-label="Sim Shire on GitHub: how it was made">GitHub</a>
 <div id="turn"><div class="phone"></div><div>Turn your phone sideways to play Sim Shire</div></div>
 <script type="module" src="src/main.js"></script>
 <script>
