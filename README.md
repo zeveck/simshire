@@ -66,6 +66,8 @@ everyone near it and calms their fear of the dragon.
 - **Keyboard:** 1–7 pick a building, Q / E switch tabs, X clears, the arrow
   keys move a cursor, Space or Enter builds, Esc cancels.
 - **Pause:** P. **Speed:** F (1x, 2x, 3x). **Mute:** M.
+- Found a bug? Pause and pick "Report a bug", or press Ctrl+Shift+L (you'll
+  need a GitHub account).
 - On a phone, hold it sideways. You can install it from your browser's menu
   to play full screen, even offline.
 
@@ -86,7 +88,8 @@ this one command:
 > /gg:gamegen I want a game called Sim Shire that harkens to games like SimCity or Civ but in which you're building a shire evocing The Hobbit and such. Your goal is to build a large, peaceful settlement in which lots of different fantasy races live together. there are elements of balancing different desires and tensions to avoid conflict and maximize communal happiness and chill. Levels get harder by having you try to have a wider range of fantasy creates/races live together. even monsters/dragons should be able to live peacfull if it's all well arranged. You get food, build houses, commmunity structures, bridges, orchads, whatever, and in the final level you win by including every face/creature in one large happy community and they come together for a party with fireworks and such. it's friendly fun.
 
 That's it: no hand-drawn art and no hand-written code. (The only follow-ups
-were to serve it on a different port and then to publish it here.) From
+were to serve it on a different port, to publish it here, and later to add a
+"Report a bug" button: `/gamegen --feedback on --publish --no-confirm`.) From
 there, gamegen wrote a design, had a team of reviewer agents (a player, a
 builder and an art director) pick it apart over two rounds, then generated
 the art and audio, built the game, play-tested every valley on desktop and
@@ -160,3 +163,4 @@ Then open http://localhost:8000.
   SIL Open Font License (`game/fonts/OFL-Fredoka.txt`,
   `game/fonts/OFL-IMFellEnglishSC.txt`).
 - Code: MIT License (see `LICENSE`).
+- "Report a bug" form: [gh-feedback](https://github.com/zeveck/gh-feedback), MIT License.

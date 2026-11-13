@@ -4,6 +4,10 @@
 
 /gg:gamegen I want a game called Sim Shire that harkens to games like SimCity or Civ but in which you're building a shire evocing The Hobbit and such. Your goal is to build a large, peaceful settlement in which lots of different fantasy races live together. there are elements of balancing different desires and tensions to avoid conflict and maximize communal happiness and chill. Levels get harder by having you try to have a wider range of fantasy creates/races live together. even monsters/dragons should be able to live peacfull if it's all well arranged. You get food, build houses, commmunity structures, bridges, orchads, whatever, and in the final level you win by including every face/creature in one large happy community and they come together for a party with fireworks and such. it's friendly fun.
 
+## Requests
+
+- (2026-11-13, run for the owner) `/gamegen --feedback on --publish --no-confirm`
+
 ## Settings
 
 - Platform: both (desktop + phone, landscape)
@@ -12,6 +16,7 @@
 - Budget: $20
 - Review rounds: 2
 - Folder: /workspaces/gg-test2 (was empty)
+- Feedback: on ("Report a bug" on the title and pause menus; shortcut Ctrl+Shift+L, since F is the speed key)
 
 ## Available
 
@@ -32,3 +37,4 @@
 - [x] 6 Play-test — all 5 levels replayed by real clicks (desktop 1280x720) and taps (iPhone 15 734x343); hunger 4→3→4; keyboard, mute, pause, blur, save/continue, portrait overlay, offline all OK; no console errors
 - [x] 7 Final review — no must-fix; ~20 fixes applied; all levels re-verified
 - [x] 8 Wrap up — social card, README, Pages workflow; served at http://localhost:1937
+- [x] Change (2026-11-13): `--feedback on` — gh-feedback bundled in game/vendor, "Report a bug" on the title and pause menus (mouse, touch, and keyboard: arrows/Tab move a focus ring, Enter picks), Ctrl+Shift+L, keys with Ctrl/Cmd held ignored; play-tested at 1280x720, 800x600, iPhone 15 sideways and upright; all 5 solutions replayed with 0 report opens

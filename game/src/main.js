@@ -33,6 +33,50 @@ const g = {
 };
 audio.musicMuted = g.save.musicMuted; audio.sfxMuted = g.save.sfxMuted;
 
+// ---------------- "Report a bug" (gh-feedback, in vendor/) ----------------
+// Files a GitHub issue from the player's own account, with the game's details and a picture of the moment.
+const fb = document.getElementById('report');
+const FB_KEY = 'sim-shire-feedback';
+if (params.has('feedback')) {
+  try { if (params.get('feedback') === 'off') localStorage.removeItem(FB_KEY); else localStorage.setItem(FB_KEY, '1'); } catch (err) {}
+}
+const FEEDBACK = 'on';
+const showReport = !!fb?.getAttribute('repo') &&
+  (FEEDBACK === 'on' || (() => { try { return localStorage.getItem(FB_KEY) === '1'; } catch (err) { return false; } })());
+// The player is typing a report (focus is in the form, or the event came from it): the game leaves the input alone.
+const reportOpen = e => !!fb && ((e && e.composedPath?.().includes(fb)) || document.activeElement === fb);
+// The picture sent with a report: the last game frame, taken as the game pauses, before the pause menu is drawn.
+let pauseShot = null;
+function snapshot() { pauseShot = new Promise(r => canvas.toBlob(r, 'image/png')); }
+const reportErrors = [];
+const keepError = m => { reportErrors.push(String(m).replace(/\s+/g, ' ').slice(0, 200)); reportErrors.splice(0, reportErrors.length - 5); };
+addEventListener('error', e => keepError(e.message));
+addEventListener('unhandledrejection', e => keepError(e.reason?.message ?? e.reason));
+const flat = v => String(v).replace(/\s+/g, ' ');
+if (fb) {
+  fb.getScreenshot = () => (g.screen === 'play' && g.modal && pauseShot) || new Promise(r => canvas.toBlob(r, 'image/png'));
+  fb.getContext = () => {
+    const s = g.sim, st = s ? stateObj() : null;
+    return {
+      game: 'Sim Shire',
+      address: location.origin + location.pathname,
+      updated: document.lastModified,
+      build: window.desktop ? `desktop app (${window.desktop.platform})` : 'web',
+      browser: navigator.userAgent,
+      screen: `${innerWidth}x${innerHeight} @${devicePixelRatio}x`,
+      input: g.lastPointer || (isTouch ? 'touch' : 'keyboard/mouse'),
+      state: flat(JSON.stringify(st ? { screen: g.screen, modal: g.modal, level: st.level, day: st.day, pop: st.pop, harmony: st.harmony,
+        food: st.food, wood: st.wood, stone: st.stone, speed: st.speed, tool: st.tool, buildings: st.buildings,
+        goals: st.goals.map(x => x.id + (x.met ? ':met' : ':' + x.value + '/' + x.target)).join(',') } : { screen: g.screen, modal: g.modal })),
+      errors: reportErrors.join(' | ') || 'none',
+    };
+  };
+  if (window.desktop) fb.openLink = url => { window.open(url, '_blank'); return true; };
+}
+function openReport() { g.down = null; g.hover = null; fb?.open(); }
+// Ctrl+Shift+L (set up in index.html) pauses the game the usual way first.
+window.reportShortcut = () => { if (g.screen === 'play' && !g.frozen) openPause(); g.down = null; };
+
 // ---------------- scaling ----------------
 let scale = 1, offX = 0, offY = 0, dpr = 1;
 function safeInsets() {
@@ -73,7 +117,7 @@ function setMusicFor(screen) {
 }
 function go(screen) {
   if (screen !== 'party') g.party = null;
-  g.screen = screen; g.modal = null; g.card = null;
+  g.screen = screen; g.modal = null; g.card = null; pauseShot = null;
   setMusicFor(screen); A.duck(false);
 }
 
@@ -156,6 +200,7 @@ function button(id, x, y, w, h, onTap, drawFn, opts = {}) {
   ctx.save();
   if (hot) { ctx.translate(x + w / 2, y + h / 2); ctx.scale(0.95, 0.95); ctx.translate(-x - w / 2, -y - h / 2); }
   drawFn(x, y, w, h, hot);
+  if (g.kf === id) { ctx.lineWidth = 6; ctx.strokeStyle = C.leaf; rr(ctx, x - 7, y - 7, w + 14, h + 14, 26); ctx.stroke(); }
   ctx.restore();
 }
 function textButton(id, label, x, y, w, h, onTap, { primary = false, size = 32, disabled = false } = {}) {
@@ -172,6 +217,7 @@ const tileAt = (x, y) => (x >= MX && x < MX + W * TS && y >= MY && y < MY + H * 
 const mapActive = () => (g.screen === 'play') && !g.modal && g.sim && !g.sim.complete;
 
 canvas.addEventListener('pointerdown', e => {
+  if (reportOpen(e)) return;
   e.preventDefault(); canvas.focus(); g.cursor = null; g.lastPointer = e.pointerType;
   A.unlock(); if (!audio.track) setMusicFor(g.screen === 'loading' ? 'title' : g.screen);
   const p = toLogical(e);
@@ -180,11 +226,13 @@ canvas.addEventListener('pointerdown', e => {
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 });
 canvas.addEventListener('pointermove', e => {
+  if (reportOpen(e)) return;
   const p = toLogical(e);
   if (e.pointerType === 'mouse') { g.hover = mapActive() && !hit(p.x, p.y) ? tileAt(p.x, p.y) : null; if (g.hover) g.cursor = null; }
 });
 canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') g.hover = null; });
 canvas.addEventListener('pointerup', e => {
+  if (reportOpen(e)) return;
   e.preventDefault();
   const d = g.down; g.down = null; if (!d) return;
   const p = toLogical(e);
@@ -237,12 +285,28 @@ function tryAction(t) {
 }
 
 const KEYS_PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab', 'Enter', 'Escape']);
+// Keyboard focus for the title and pause menus: arrows or Tab move it, Enter or Space picks.
+const menuKeys = () => g.screen === 'title' || (g.screen === 'play' && g.modal === 'pause');
+function menuFocusMove(step) {
+  const ids = g.btns.filter(b => !b.disabled).map(b => b.id);
+  if (!ids.length) return;
+  const i = ids.indexOf(g.kf);
+  g.kf = ids[i < 0 ? (step > 0 ? 0 : ids.length - 1) : (i + step + ids.length) % ids.length];
+  A.sfx('sfx-click');
+}
 addEventListener('keydown', e => {
+  if (reportOpen(e)) return;                 // typing a bug report: not for the game (Escape closes the form)
+  if (e.ctrlKey || e.metaKey) return;        // browser shortcuts (and Ctrl+Shift+L, the bug report) aren't game keys
   if (KEYS_PREVENT.has(e.key)) e.preventDefault();
   A.unlock(); if (!audio.track && g.screen !== 'loading') setMusicFor(g.screen);
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.repeat && (k === 'Enter' || k === ' ')) return;
   if (k === 'm') { toggleMute(); return; }
+  if (menuKeys()) {
+    if (k === 'ArrowDown' || k === 'ArrowRight' || (k === 'Tab' && !e.shiftKey)) { menuFocusMove(1); return; }
+    if (k === 'ArrowUp' || k === 'ArrowLeft' || (k === 'Tab' && e.shiftKey)) { menuFocusMove(-1); return; }
+    if ((k === 'Enter' || k === ' ') && g.kf) { const b = g.btns.find(o => o.id === g.kf && !o.disabled); if (b) { b.onTap(); return; } }
+  }
   if (g.screen === 'title') { if (k === 'Enter' || k === ' ') playFromTitle(); return; }
   if (g.screen === 'levels') { if (k === 'Escape') { A.sfx('sfx-click'); go('title'); } return; }
   if (g.screen === 'howto') { if (k === 'Escape') { A.sfx('sfx-click'); if (g.howtoBack === 'pause') { g.screen = 'play'; g.modal = 'pause'; } else go('title'); } return; }
@@ -285,8 +349,8 @@ function toggleMute() {
   if (!m) A.sfx('sfx-click');
 }
 function cycleSpeed() { g.speed = g.speed >= 3 ? 1 : g.speed + 1; A.sfx('sfx-click'); }
-function openPause() { if (g.screen !== 'play' || g.modal) return; g.modal = 'pause'; g.tool = g.tool; A.duck(true); }
-function resume() { g.modal = null; A.duck(false); A.sfx('sfx-click'); }
+function openPause() { if (g.screen !== 'play' || g.modal) return; snapshot(); g.modal = 'pause'; g.tool = g.tool; A.duck(true); }
+function resume() { g.modal = null; pauseShot = null; A.duck(false); A.sfx('sfx-click'); }
 function nextLevel() {
   const i = g.completeInfo.level + 1; A.sfx('sfx-click');
   if (i < LEVELS.length) { g.introLevel = i; go('intro'); A.sfx('sfx-unlock'); } else go('levels');
@@ -373,11 +437,18 @@ function drawTitle() {
   text(ctx, 'Sim Shire', LW / 2, 120 + bob, { size: 120, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a', stroke: '#fff4d8', sw: 12 });
   text(ctx, 'a cozy village for every folk', LW / 2, 196 + bob, { size: 32, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 7 });
   const has = !!g.save.current;
-  textButton('play', has ? 'Continue' : 'Play', LW / 2 - 200, 300, 400, 100, playFromTitle, { primary: true, size: 42 });
-  textButton('levels', 'Levels', LW / 2 - 200, 420, 400, 96, () => { A.sfx('sfx-click'); go('levels'); });
-  textButton('howto', 'How to play', LW / 2 - 200, 532, 400, 96, () => { A.sfx('sfx-click'); g.howtoBack = 'title'; go('howto'); });
+  if (showReport) { // four buttons: a little closer together
+    textButton('play', has ? 'Continue' : 'Play', LW / 2 - 200, 268, 400, 96, playFromTitle, { primary: true, size: 42 });
+    textButton('levels', 'Levels', LW / 2 - 200, 376, 400, 88, () => { A.sfx('sfx-click'); go('levels'); });
+    textButton('howto', 'How to play', LW / 2 - 200, 476, 400, 88, () => { A.sfx('sfx-click'); g.howtoBack = 'title'; go('howto'); });
+    textButton('report', 'Report a bug', LW / 2 - 200, 576, 400, 88, () => { A.sfx('sfx-click'); openReport(); });
+  } else {
+    textButton('play', has ? 'Continue' : 'Play', LW / 2 - 200, 300, 400, 100, playFromTitle, { primary: true, size: 42 });
+    textButton('levels', 'Levels', LW / 2 - 200, 420, 400, 96, () => { A.sfx('sfx-click'); go('levels'); });
+    textButton('howto', 'How to play', LW / 2 - 200, 532, 400, 96, () => { A.sfx('sfx-click'); g.howtoBack = 'title'; go('howto'); });
+  }
   muteButton(LW - 116, 16, 100, 100);
-  if (!audio.ctx) text(ctx, 'Tap or press any key for sound', LW / 2, 676, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
+  if (!audio.ctx) text(ctx, 'Tap or press any key for sound', LW / 2, showReport ? 694 : 676, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
 }
 
 function drawLevels() {
@@ -745,20 +816,23 @@ function drawCard() {
 }
 
 // ---------------- modals ----------------
-function modalFrame(title) {
+function modalFrame(title, y = 60, h = 600) {
   ctx.fillStyle = 'rgba(60,40,20,0.45)'; ctx.fillRect(0, 0, LW, LH);
-  panel(ctx, 360, 60, 720, 600, { r: 28 });
-  text(ctx, title, LW / 2, 120, { size: 52, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
+  panel(ctx, 360, y, 720, h, { r: 28 });
+  text(ctx, title, LW / 2, y + 60, { size: 52, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
 }
 function drawPause() {
-  modalFrame('Paused');
-  textButton('resume', 'Resume', 400, 170, 640, 96, resume, { primary: true });
-  textButton('book', 'Folk book', 400, 280, 312, 96, () => { A.sfx('sfx-click'); g.modal = 'folkbook'; });
-  textButton('help', 'How to play', 728, 280, 312, 96, () => { A.sfx('sfx-click'); g.howtoBack = 'pause'; g.modal = null; g.screen = 'howto'; });
-  textButton('restart', 'Restart level', 400, 390, 312, 96, () => { A.sfx('sfx-click'); g.modal = 'restart'; });
-  textButton('tolevels', 'Levels', 728, 390, 312, 96, () => { A.sfx('sfx-click'); persist(); go('levels'); });
-  textButton('music', 'Music: ' + (audio.musicMuted ? 'off' : 'on'), 400, 500, 312, 96, () => { audio.musicMuted = !audio.musicMuted; A.applyMute(); persist(); A.sfx('sfx-click'); });
-  textButton('sound', 'Sound: ' + (audio.sfxMuted ? 'off' : 'on'), 728, 500, 312, 96, () => { audio.sfxMuted = !audio.sfxMuted; A.applyMute(); persist(); A.sfx('sfx-click'); });
+  // with "Report a bug" the panel is taller and the rows a little closer
+  const top = showReport ? 30 : 60, y0 = showReport ? 136 : 170, dy = showReport ? 104 : 110;
+  modalFrame('Paused', top, showReport ? 660 : 600);
+  textButton('resume', 'Resume', 400, y0, 640, 96, resume, { primary: true });
+  textButton('book', 'Folk book', 400, y0 + dy, 312, 96, () => { A.sfx('sfx-click'); g.modal = 'folkbook'; });
+  textButton('help', 'How to play', 728, y0 + dy, 312, 96, () => { A.sfx('sfx-click'); g.howtoBack = 'pause'; g.modal = null; g.screen = 'howto'; });
+  textButton('restart', 'Restart level', 400, y0 + 2 * dy, 312, 96, () => { A.sfx('sfx-click'); g.modal = 'restart'; });
+  textButton('tolevels', 'Levels', 728, y0 + 2 * dy, 312, 96, () => { A.sfx('sfx-click'); persist(); go('levels'); });
+  textButton('music', 'Music: ' + (audio.musicMuted ? 'off' : 'on'), 400, y0 + 3 * dy, 312, 96, () => { audio.musicMuted = !audio.musicMuted; A.applyMute(); persist(); A.sfx('sfx-click'); });
+  textButton('sound', 'Sound: ' + (audio.sfxMuted ? 'off' : 'on'), 728, y0 + 3 * dy, 312, 96, () => { audio.sfxMuted = !audio.sfxMuted; A.applyMute(); persist(); A.sfx('sfx-click'); });
+  if (showReport) textButton('report', 'Report a bug', 564, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); openReport(); });
 }
 function drawRestart() {
   modalFrame('Start over?');
@@ -875,6 +949,8 @@ function syncTitleLinks() {
 // ---------------- frame ----------------
 function render() {
   syncTitleLinks();
+  const scope = g.screen + ':' + g.modal;
+  if (scope !== g.kfScope) { g.kfScope = scope; g.kf = null; }
   g.btns = [];
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
