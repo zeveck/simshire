@@ -61,9 +61,9 @@
 <a id="gh-link" class="tlink" href="https://github.com/zeveck/simshire" target="_blank" rel="noopener" title="Sim Shire on GitHub: how it was made" aria-label="Sim Shire on GitHub: how it was made">GitHub</a>
 <div id="turn"><div class="phone"></div><div>Turn your phone sideways to play Sim Shire</div></div>
 <script>
-  // "Report a bug" from anywhere: Ctrl+Shift+L (F is the game's speed key). Set up before the game's code, so a game error can't stop it.
+  // "Report a bug" from anywhere: Ctrl+Shift+F (F alone is the game's speed key). Set up before the game's code, so a game error can't stop it.
   addEventListener('keydown', (e) => {
-    if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.key.toLowerCase() !== 'l') return;
+    if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.code !== 'KeyF') return;
     const fb = document.getElementById('report');
     if (!fb?.getAttribute('repo') || document.activeElement === fb) return;
     e.preventDefault();

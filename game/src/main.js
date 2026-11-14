@@ -74,7 +74,7 @@ if (fb) {
   if (window.desktop) fb.openLink = url => { window.open(url, '_blank'); return true; };
 }
 function openReport() { g.down = null; g.hover = null; fb?.open(); }
-// Ctrl+Shift+L (set up in index.html) pauses the game the usual way first.
+// Ctrl+Shift+F (set up in index.html) pauses the game the usual way first.
 window.reportShortcut = () => { if (g.screen === 'play' && !g.frozen) openPause(); g.down = null; };
 
 // ---------------- scaling ----------------
@@ -296,7 +296,7 @@ function menuFocusMove(step) {
 }
 addEventListener('keydown', e => {
   if (reportOpen(e)) return;                 // typing a bug report: not for the game (Escape closes the form)
-  if (e.ctrlKey || e.metaKey) return;        // browser shortcuts (and Ctrl+Shift+L, the bug report) aren't game keys
+  if (e.ctrlKey || e.metaKey) return;        // browser shortcuts (and Ctrl+Shift+F, the bug report) aren't game keys
   if (KEYS_PREVENT.has(e.key)) e.preventDefault();
   A.unlock(); if (!audio.track && g.screen !== 'loading') setMusicFor(g.screen);
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;

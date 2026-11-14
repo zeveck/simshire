@@ -16,7 +16,7 @@
 - Budget: $20
 - Review rounds: 2
 - Folder: /workspaces/gg-test2 (was empty)
-- Feedback: on ("Report a bug" on the title and pause menus; shortcut Ctrl+Shift+L, since F is the speed key)
+- Feedback: on ("Report a bug" on the title and pause menus; shortcut Ctrl+Shift+F; F alone is the speed key)
 
 ## Available
 
@@ -38,3 +38,4 @@
 - [x] 7 Final review — no must-fix; ~20 fixes applied; all levels re-verified
 - [x] 8 Wrap up — social card, README, Pages workflow; served at http://localhost:1937
 - [x] Change (2026-11-13): `--feedback on` — gh-feedback bundled in game/vendor, "Report a bug" on the title and pause menus (mouse, touch, and keyboard: arrows/Tab move a focus ring, Enter picks), Ctrl+Shift+L, keys with Ctrl/Cmd held ignored; play-tested at 1280x720, 800x600, iPhone 15 sideways and upright; all 5 solutions replayed with 0 report opens
+- [x] Change (2026-11-14): Report a bug: updated to the fixed form (gh-feedback 2026.11.14), and the shortcut is now Ctrl+Shift+F

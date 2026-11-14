@@ -636,11 +636,11 @@ Desktop:
 | Pause | Pause button | P (Esc also opens it when nothing else is open) |
 | Speed 1x / 2x / 3x | Speed button cycles | F |
 | Mute | Speaker button (music+sound) | M |
-| Report a bug | "Report a bug" on the title or pause menu | Ctrl+Shift+L (not F: F is speed); arrows or Tab then Enter on those menus |
+| Report a bug | "Report a bug" on the title or pause menu | Ctrl+Shift+F (F alone is speed); arrows or Tab then Enter on those menus |
 
 The tool stays selected after building, for placing several in a row. Keys
 pressed with Ctrl or Cmd held are never game keys (they're browser shortcuts,
-and Ctrl+Shift+L opens the bug report).
+and Ctrl+Shift+F opens the bug report).
 
 Touch (landscape):
 

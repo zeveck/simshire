@@ -66,7 +66,7 @@ everyone near it and calms their fear of the dragon.
 - **Keyboard:** 1–7 pick a building, Q / E switch tabs, X clears, the arrow
   keys move a cursor, Space or Enter builds, Esc cancels.
 - **Pause:** P. **Speed:** F (1x, 2x, 3x). **Mute:** M.
-- Found a bug? Pause and pick "Report a bug", or press Ctrl+Shift+L (you'll
+- Found a bug? Pause and pick "Report a bug", or press Ctrl+Shift+F (you'll
   need a GitHub account).
 - On a phone, hold it sideways. You can install it from your browser's menu
   to play full screen, even offline.
