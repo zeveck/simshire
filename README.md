@@ -55,15 +55,19 @@ everyone near it and calms their fear of the dragon.
 
 ## How to play
 
-- **Build:** pick a building from the column on the right (Homes, Food,
-  Gathering) and click a tile. On a phone, tap a tile to preview it, then tap
+- **Build:** pick a building from the column on the right (Homes, Work,
+  Places) and click a tile. On a phone, tap a tile to preview it, then tap
   it again (or ✓) to build.
+- **Look around:** each valley is bigger than the screen. Drag the map (or
+  scroll) to move around, and zoom with the + / − buttons, Z, ctrl+scroll or a
+  pinch. The farthest zoom shows the whole valley: tap a spot there to jump in.
 - **Ask a home how it feels:** with no building selected, tap a home to see
-  every reason it's happy or grumpy. Tap a goal at the bottom to read it in
-  full.
+  every reason it's happy or grumpy, and what it would like next (tap a wish
+  to go and build it). Tap a goal at the bottom to read it in full; the heart
+  goal outlines the unhappy homes until you tap it again.
 - **Move things:** the spade clears a building and gives back everything it
   cost, so rearranging is free.
-- **Keyboard:** 1–7 pick a building, Q / E switch tabs, X clears, the arrow
+- **Keyboard:** 1–8 pick a building, Q / E switch tabs, X (or 9) clears, Z / Shift+Z zoom, the arrow
   keys move a cursor, Space or Enter builds, Esc cancels.
 - **Pause:** P. **Speed:** F (1x, 2x, 3x). **Mute:** M.
 - Found a bug? Pause and pick "Report a bug", or press Ctrl+Shift+F (you'll
@@ -72,10 +76,11 @@ everyone near it and calms their fear of the dragon.
   to play full screen, even offline.
 
 Folk move in while there's spare food and their home is content. Meet every
-goal for three days in a row and the valley is done; finish quickly for more
-stars. There's no game over: unhappy households simply move out until you set
-things right. Your progress, and the village you're building, are saved in
-your browser.
+goal and hold it for three more days, and the folk gather at the Well to
+celebrate. There's no clock to beat and no game over: unhappy households
+simply move out until you set things right. Your games are saved in your
+browser: Continue picks up the latest, Load holds every game you've started,
+and "Save as new" in the pause menu starts a branch to try something else.
 
 ## How it was made
 
@@ -88,15 +93,19 @@ this one command:
 > /gg:gamegen I want a game called Sim Shire that harkens to games like SimCity or Civ but in which you're building a shire evocing The Hobbit and such. Your goal is to build a large, peaceful settlement in which lots of different fantasy races live together. there are elements of balancing different desires and tensions to avoid conflict and maximize communal happiness and chill. Levels get harder by having you try to have a wider range of fantasy creates/races live together. even monsters/dragons should be able to live peacfull if it's all well arranged. You get food, build houses, commmunity structures, bridges, orchads, whatever, and in the final level you win by including every face/creature in one large happy community and they come together for a party with fireworks and such. it's friendly fun.
 
 That's it: no hand-drawn art and no hand-written code. (The only follow-ups
-were to serve it on a different port, to publish it here, and later to add a
-"Report a bug" button: `/gamegen --feedback on --publish --no-confirm`.) From
+were to serve it on a different port, to publish it here, later to add a
+"Report a bug" button: `/gamegen --feedback on --publish --no-confirm`, and
+then to work through the owner's own bug reports and wishes, filed as GitHub
+issues: `/gamegen:gamegen --fix all --publish --no-confirm --out simshire`,
+which made the valleys bigger and scrollable, added save slots, dropped the
+star ratings, and made cards, goals and menus clearer.) From
 there, gamegen wrote a design, had a team of reviewer agents (a player, a
 builder and an art director) pick it apart over two rounds, then generated
 the art and audio, built the game, play-tested every valley on desktop and
 phone sizes, and had a fresh playtester and bug hunter go over the result.
-Every valley ships with a recorded solution, and
-`node design/solutions/verify.mjs` replays all five against the game's own
-rules to prove each one can be won.
+Every valley ships with two independent recorded solutions, and
+`node design/solutions/verify.mjs` replays all ten against the game's own
+rules to prove each valley can be won.
 
 gamegen brings four plugins along. Here's what each one made.
 

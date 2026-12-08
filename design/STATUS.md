@@ -45,6 +45,8 @@
 ## Change 1 (2026-12-08): issues #1–#5, #7–#10
 
 - [x] Design change: design/CHANGE_1.md; one review round (Player, Builder), all must-fix resolved (REVIEW_LOG.md)
-- [ ] Build (helper; progress .gamegen/progress/change1.md)
-- [ ] Play-test, review, polish, README, publish
+- [x] Build: d5a5ff8 camera/zoom, 2778c8f five bigger valleys (22x13 to 30x17) each proved by two independent layouts (verify.mjs: All checks passed), 7a0899a save slots (Saves: many), a2d51d8 cards/Would like/tabs/harmony toggle/gathering/no stars, 647b61d play-test fixes; every layout played to its level-complete card at 1280x720 (clicks) and 852x393 (taps), no console errors. No goal lowered. A level now completes on the 4th goal-met day-end in a row (the countdown shows 3 more days).
+- [x] Final review: bug hunter (1 must-fix: ctrl+wheel zoom flip-flop; should: glide vs pan) and playtester (no must-fix; 4 should + nice) — fixed in c80e8ca, 7f572c6, 795b1f9
+- [x] Polish pass: no must-fix; 8 should + nice fixed in 7e05b87 (real lantern, cards sized to content, Inn label, intro layout, full names, overview outlines, banner wrap, folk book, level select Play pill, red-preview reason toast); README pictures retaken from the new game. Not re-run: first-load filmstrip, offline check.
+- [x] README updated (Work/Places, panning and zoom, Would like, saves, no stars, the fix request); pages.yml moved to the two-job template. Published; issues #1–#5 and #7–#10 closed by the push. #6 (a question) left for the owner.
 Budget for this change: $20 (no new art planned).
