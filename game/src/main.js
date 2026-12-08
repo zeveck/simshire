@@ -863,10 +863,11 @@ function drawBanner() {
   else if (g.banner && g.banner.warn && g.t - g.banner.t < 2.5) { str = g.banner.str; warn = true; }
   if (!str && g.waiting && g.sim.level > 0) str = 'Days start when you build';
   if (!str) return;
-  const w = measure(ctx, str, 32) + 60, x = 512 - w / 2, y = MY + 470;
+  // room for the lantern on the left, so it never sits on the first letter
+  const w = measure(ctx, str, 32) + (warn ? 60 : 90), x = 512 - w / 2, y = MY + 470;
   panel(ctx, x, y, w, 60, { fill: warn ? '#f2d0b8' : '#fff1c8', r: 30, lw: 3 });
   if (!warn) lanternIcon(ctx, x + 28, y + 30, 40);
-  text(ctx, str, 512 + (warn ? 0 : 12), y + 31, { size: 32, align: 'center' });
+  text(ctx, str, 512 + (warn ? 0 : 22), y + 31, { size: 32, align: 'center' });
 }
 function drawToast() {
   const tt = g.toast; if (!tt || g.t - tt.t > 1.8) return;
