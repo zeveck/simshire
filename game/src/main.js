@@ -13,7 +13,7 @@ import { cam, TS, VIEW } from './camera.js';
 const MX = VIEW.x, MY = VIEW.y; // the map viewport's top-left (logical px)
 const tileWorld = (t, fy = 0.5) => ({ x: (t.x + 0.5) * TS, y: (t.y + fy) * TS });
 import { C, FONT, TITLE_FONT, text, wrap, measure, rr, panel, heart, moodIcon, tickMark, resIcon, folkIcon, roofsIcon,
-  portrait, thingIcon, drawBuilding, lanternIcon } from './draw.js';
+  portrait, thingIcon, drawBuilding, lanternIcon, spriteHead } from './draw.js';
 
 const LW = 1440, LH = 720, DAY = 3;
 const canvas = document.getElementById('game');
@@ -125,8 +125,12 @@ function writeSlot() {
   g.saveFailShown = !ok;
   return ok;
 }
-function notice(str) { g.notice = { str, t: g.t }; }
-function toast(str, tile) { g.toast = { str, tile, t: g.t }; }
+// A notice or toast belongs to the screen it first shows on: it ends when the screen (or menu) changes.
+// (Its scope is taken on the first frame it draws, so one set just before go() shows on the new screen.)
+function notice(str) { g.notice = { str, t: g.t, scope: null }; }
+function toast(str, tile) { g.toast = { str, tile, t: g.t, scope: null }; }
+const screenScope = () => g.screen + ':' + (g.modal || '') + ':' + (g.screen === 'howto' ? g.howtoBack : '');
+function inScope(m) { const sc = screenScope(); if (m.scope === null) m.scope = sc; return m.scope === sc; }
 function setMusicFor(screen) {
   if (screen === 'play') { A.playMusic(lvl().music); A.setAmbience(true); }
   else if (screen === 'party') { A.playMusic('mus-party'); A.setAmbience(false); }
@@ -206,14 +210,40 @@ function levelComplete() {
   else if (g.instant) showComplete();
   else startGathering();
 }
-// The gathering: for 3 s of real time (whatever the speed) up to 40 walkers, one from each of the
-// fullest homes, go straight to the Well, lanterns glow, then the level-complete card. A tap skips.
-const GATHER_T = 3;
+// The gathering: for 3 s of real time (whatever the speed) one walker per resident (80 at most, the
+// fullest homes first) goes straight to a place in rings round the Well, which glows warm while the
+// lanterns light, then the level-complete card. A tap skips.
+const GATHER_T = 3, GATHER_MAX = 80;
 function startGathering() {
   const s = g.sim, well = s.b.find(b => b.kind === 'well');
-  const top = S.homes(s).filter(h => h.res > 0 && h.kind !== 'lair').sort((a, b) => b.res - a.res || a.id - b.id).slice(0, 40);
-  const p = foot(well);
-  g.gathering = { t: 0, gx: p.x, gy: p.y - TS * 0.15, homes: new Set(top.map(h => h.id)), lanternTime: 1.2 };
+  const homes = S.homes(s).filter(h => h.res > 0 && h.kind !== 'lair').sort((a, b) => b.res - a.res || a.id - b.id);
+  const p = foot(well), gx = p.x, gy = p.y - TS * 0.15;
+  // how many walk from each home: one per resident, the cap shared out a round at a time
+  const count = new Map(); let n = 0;
+  for (let round = 0; n < GATHER_MAX; round++) {
+    let added = false;
+    for (const h of homes) if (h.res > round && n < GATHER_MAX) { count.set(h.id, (count.get(h.id) || 0) + 1); n++; added = true; }
+    if (!added) break;
+  }
+  // places in rings round the Well (10, 16, 22, 28, ... a ring), each walker taking the free place
+  // nearest the angle of its home, so the paths hardly cross
+  const spots = [];
+  for (let ring = 0; spots.length < n; ring++) {
+    const cap = 10 + ring * 6, rad = TS * (0.85 + ring * 0.42);
+    for (let q = 0; q < cap; q++) { const a = (q + (ring % 2) * 0.5) / cap * Math.PI * 2; spots.push({ a, x: gx + Math.cos(a) * rad, y: gy + Math.sin(a) * rad * 0.55, ring, taken: false }); }
+  }
+  const places = new Map();
+  for (const h of homes) {
+    const k = count.get(h.id); if (!k) continue;
+    const ha = Math.atan2((h.y + 0.5) * TS - gy, (h.x + 0.5) * TS - gx), list = [];
+    for (let i = 0; i < k; i++) {
+      let best = null, bd = 1e9;
+      for (const sp of spots) if (!sp.taken) { let da = Math.abs(sp.a - ha) % (Math.PI * 2); da = Math.min(da, Math.PI * 2 - da); const dd = sp.ring * 1.2 + da; if (dd < bd) { bd = dd; best = sp; } }
+      best.taken = true; list.push({ x: best.x, y: best.y });
+    }
+    places.set(h.id, list);
+  }
+  g.gathering = { t: 0, gx, gy, homes: places, walkers: n, lanternTime: 1.2 };
   Cam.animateTo(Cam.targetFor(p.x, p.y, Cam.maxZ()));
   A.sfx('sfx-gathering');
 }
@@ -256,6 +286,9 @@ const viewActive = () => (g.screen === 'play' || g.screen === 'party') && !g.mod
 const ptrs = new Map();
 let pinch = null, tapsBlocked = false;
 const PAN_PX = { mouse: 8, touch: 12, pen: 12 };
+// The goals card's list, when it scrolls (set as the card draws).
+const inCardScroll = (x, y) => { const r = g.cardScroll; return !!r && !g.modal && g.screen === 'play' && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; };
+function scrollCard(dy) { const r = g.cardScroll, c = g.card; if (!r || !c) return; c.scroll = Math.max(0, Math.min(r.max, (c.scroll || 0) + dy)); }
 const panning = () => [...ptrs.values()].some(d => d.pan) || !!pinch;
 
 canvas.addEventListener('pointerdown', e => {
@@ -275,7 +308,8 @@ canvas.addEventListener('pointerdown', e => {
   const b = hit(p.x, p.y);
   const d = { x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, lx: p.x, ly: p.y, x: p.x, y: p.y, type: e.pointerType, button: e.button,
     btn: b && !b.disabled ? b.id : null, tile: b ? null : tileAt(p.x, p.y),
-    onMap: !b && viewActive() && Cam.inView(p.x, p.y) && e.button === 0, scroll: g.screen === 'load' && e.button === 0 && inLoadList(p.x, p.y), pan: false };
+    onMap: !b && viewActive() && Cam.inView(p.x, p.y) && e.button === 0 && !inCardScroll(p.x, p.y),
+    scroll: e.button === 0 && !b && ((g.screen === 'load' && inLoadList(p.x, p.y)) || inCardScroll(p.x, p.y)), pan: false };
   ptrs.set(e.pointerId, d); g.down = d;
 });
 canvas.addEventListener('pointermove', e => {
@@ -290,15 +324,16 @@ canvas.addEventListener('pointermove', e => {
     const [a, b] = [...ptrs.values()]; if (!a || !b) return;
     const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy), r = dist / pinch.d0;
     const mid = toLogical({ clientX: (a.cx + b.cx) / 2, clientY: (a.cy + b.cy) / 2 });
-    if (r >= 1.25) { zoomStep(-1, mid.x, mid.y); pinch.d0 = dist; }
-    else if (r <= 0.8) { zoomStep(1, mid.x, mid.y); pinch.d0 = dist; }
+    // one level per gesture, however far the fingers go
+    if (!pinch.stepped && r >= 1.25) { zoomStep(-1, mid.x, mid.y); pinch.stepped = true; }
+    else if (!pinch.stepped && r <= 0.8) { zoomStep(1, mid.x, mid.y); pinch.stepped = true; }
     d.lx = p.x; d.ly = p.y; return;
   }
   if (d.cancelled) return;
   if (!d.pan && (d.onMap || d.scroll) && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) >= (PAN_PX[d.type] || 8)) { d.pan = true; d.btn = null; }
   if (d.pan) {
     if (d.onMap) Cam.panBy(p.x - d.lx, p.y - d.ly);
-    else if (d.scroll) scrollLoad(d.ly - p.y);
+    else if (d.scroll) { if (g.screen === 'load') scrollLoad(d.ly - p.y); else scrollCard(d.ly - p.y); }
   } else if (e.pointerType === 'mouse') { g.hover = mapActive() && !hit(p.x, p.y) ? tileAt(p.x, p.y) : null; if (g.hover) g.cursor = null; }
   d.lx = p.x; d.ly = p.y;
 });
@@ -335,6 +370,7 @@ canvas.addEventListener('wheel', e => {
   if (g.screen === 'load') { scrollLoad(dy / scale); return; }
   if (!viewActive()) return;
   const p = toLogical(e);
+  if (!e.ctrlKey && inCardScroll(p.x, p.y)) { scrollCard(dy / scale); return; }
   if (e.ctrlKey) {
     const now = performance.now();
     // one step per burst: after a step, the burst is locked until 150 ms pass with no wheel event
@@ -366,10 +402,16 @@ function nearestVisibleTile(t) {
   for (let i = 0; i < 3 && !Cam.fullyVisible(x, y); i++) { x = Math.max(vt.x0 + 1, Math.min(vt.x1 - 1, x)); y = Math.max(vt.y0 + 1, Math.min(vt.y1 - 1, y)); }
   return { x: Math.max(0, Math.min(lvl().w - 1, x)), y: Math.max(0, Math.min(lvl().h - 1, y)) };
 }
+// A level opens centred on the Well and the buildings round it (within 6 tiles: the hamlet), at
+// the closest zoom that shows them all (sprites stand about half a tile above their tile), mid at
+// most: the overview is for finding your way, not for starting a level.
 function startCamera() {
-  const s = g.sim, pts = s.b.filter(b => b.kind === 'well' || S.isHome(b));
-  const cx = pts.reduce((a, b) => a + b.x, 0) / pts.length, cy = pts.reduce((a, b) => a + b.y, 0) / pts.length;
-  Cam.setLevel(s.lv); Cam.set(0, 0, 0); Cam.centreOn((cx + 0.5) * TS, (cy + 0.5) * TS, 0);
+  const s = g.sim, well = s.b.find(b => b.kind === 'well');
+  const pts = s.b.filter(b => Math.max(Math.abs(b.x - well.x), Math.abs(b.y - well.y)) <= 6);
+  const x0 = Math.min(...pts.map(b => b.x)), x1 = Math.max(...pts.map(b => b.x)) + 1, y0 = Math.min(...pts.map(b => b.y)) - 0.5, y1 = Math.max(...pts.map(b => b.y)) + 1;
+  Cam.setLevel(s.lv); Cam.set(0, 0, 0);
+  let z = 0; while (z < Math.min(1, Cam.maxZ()) && ((x1 - x0) * TS * Cam.kOf(z) > VIEW.w - 32 || (y1 - y0) * TS * Cam.kOf(z) > VIEW.h - 32)) z++;
+  Cam.centreOn((x0 + x1) / 2 * TS, (y0 + y1) / 2 * TS, z);
 }
 
 function cancelTool() {
@@ -469,7 +511,7 @@ addEventListener('keydown', e => {
   if (k === 'e' || k === 'Tab') { g.tab = (g.tab + 1) % 3; A.sfx('sfx-click'); return; }
   if (k === String(CLEAR_SLOT) || k === 'x') { selectTool('clear'); return; }
   if (/^[1-8]$/.test(k)) { const kind = TABS[g.tab].tools[+k - 1]; if (kind) selectTool(kind); return; }
-  if (k === 'z') { if (e.shiftKey) zoomStep(1); else { const z = cam.z - 1 < 0 ? Cam.maxZ() : cam.z - 1; if (Cam.zoomTo(z)) { afterZoom(); A.sfx('sfx-click'); } } return; }
+  if (k === 'z') { if (!zoomStep(e.shiftKey ? 1 : -1)) A.sfx('sfx-cant'); return; } // one level, like + and −
   const dir = { ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1], ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0] }[k];
   if (dir) {
     const c = g.cursor || g.hover || g.sel || Cam.screenToTile(MX + VIEW.w / 2, MY + VIEW.h / 2) || { x: 0, y: 0 };
@@ -524,10 +566,11 @@ function resumeSlot() {
   }
   go('levels');
 }
+// The new game's slot is made when its first level starts (writeSlot), so New Game then Back
+// leaves no empty save behind.
 function newGame() {
   A.sfx('sfx-click');
-  g.slot = Save.saves.create(); g.save = Save.fresh(); g.sim = null;
-  writeSlot();
+  g.slot = null; g.save = Save.fresh(); g.sim = null;
   g.introLevel = 0; go('intro');
 }
 function saveAsNew() {
@@ -673,8 +716,8 @@ function ago(t) {
 }
 function slotLabel(r) {
   const sm = r.summary || {}, lv = LEVELS[sm.level | 0] || LEVELS[0], when = ago(sm.t || r.savedAt);
-  if (sm.day === null || sm.day === undefined) return `${lv.name} · ${sm.won ? 'every valley done' : sm.done ? 'finished' : 'not started'} · ${when}`;
-  return `${lv.name} · day ${sm.day} · ${sm.folk} folk · ${when}`;
+  if (sm.day === null || sm.day === undefined) return `Game ${r.id} · ${lv.name} · ${sm.won ? 'every valley done' : sm.done ? 'finished' : 'not started'} · ${when}`;
+  return `Game ${r.id} · ${lv.name} · day ${sm.day} · ${sm.folk} folk · ${when}`;
 }
 function drawLoad() {
   drawTitleBg(0.6);
@@ -729,8 +772,12 @@ function drawConfirmDelete() {
 const NOTICE_T = 5;
 function drawNotice() {
   const n = g.notice; if (!n || g.t - n.t > NOTICE_T) return;
-  const a = Math.min(1, (NOTICE_T - (g.t - n.t)) * 2), lines = wrap(ctx, n.str, 760, 28, 600);
-  const w = Math.min(820, Math.max(...lines.map(l => measure(ctx, l, 28))) + 60), h = 24 + lines.length * 36, x = (g.screen === 'play' ? 512 : LW / 2) - w / 2, y = g.screen === 'play' ? MY + 100 : 8;
+  if (!inScope(n)) { g.notice = null; return; }
+  // over the pause menu it sits in the free strip left of the panel, clear of every button
+  const side = g.screen === 'play' && g.modal === 'pause', maxW = side ? 290 : 760;
+  const a = Math.min(1, (NOTICE_T - (g.t - n.t)) * 2), lines = wrap(ctx, n.str, maxW, 28, 600);
+  const w = Math.min(side ? 340 : 820, Math.max(...lines.map(l => measure(ctx, l, 28))) + 50), h = 24 + lines.length * 36;
+  const x = side ? 180 - w / 2 : (g.screen === 'play' ? 512 : LW / 2) - w / 2, y = side ? 130 + 4 * 104 + 48 - h / 2 : g.screen === 'play' ? MY + 100 : 8;
   ctx.save(); ctx.globalAlpha = a; panel(ctx, x, y, w, h, { r: 20, fill: '#fff4dc', lw: 3 });
   lines.forEach((ln, k) => text(ctx, ln, x + w / 2, y + 30 + k * 36, { size: 28, align: 'center' })); ctx.restore();
 }
@@ -760,12 +807,13 @@ function drawHowTo() {
 function drawIntro() {
   drawTitleBg(0.5);
   const i = g.introLevel, lv = LEVELS[i];
-  const x = 270, y = 30, w = 940, h = 660;
+  const lines = wrap(ctx, lv.intro + (lv.hamlet ? ' A little hamlet is already here.' : ''), 940 - 100, 26);
+  // as tall as what it holds (a row per new folk), centred on the screen
+  const x = 270, w = 940, h = Math.min(660, 170 + lines.length * 32 + lv.folk.length * 128 + 148), y = Math.max(30, Math.round((LH - h) / 2) - 12);
   panel(ctx, x, y, w, h, { r: 30, fill: C.parch });
   ctx.fillStyle = C.parchDark; rr(ctx, x - 20, y - 6, w + 40, 34, 16); ctx.fill(); rr(ctx, x - 20, y + h - 28, w + 40, 34, 16); ctx.fill();
   text(ctx, `Level ${i + 1}`, LW / 2, y + 56, { size: 26, align: 'center', color: C.earth });
   text(ctx, lv.name, LW / 2, y + 102, { size: 58, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
-  const lines = wrap(ctx, lv.intro + (lv.hamlet ? ' A little hamlet is already here.' : ''), w - 100, 26);
   lines.forEach((ln, k) => text(ctx, ln, LW / 2, y + 150 + k * 32, { size: 26, weight: 500, align: 'center' }));
   let fy = y + 170 + lines.length * 32;
   for (const f of lv.folk) {
@@ -817,8 +865,9 @@ function drawPlay() {
   drawBottom();
 }
 // + / − zoom buttons on the map's bottom-right corner
+const zoomButtonsShown = () => !(Cam.maxZ() === 0 || g.screen !== 'play' || (g.card && g.card.side === 'right'));
 function drawZoomButtons() {
-  if (Cam.maxZ() === 0 || g.screen !== 'play' || (g.card && g.card.side === 'right')) return;
+  if (!zoomButtonsShown()) return;
   const x = MX + VIEW.w - 104, y1 = MY + VIEW.h - 104, y0 = y1 - 100;
   const zbtn = (id, y, on, dir) => button(id, x, y, 96, 96, () => { if (!zoomStep(dir)) A.sfx('sfx-cant'); }, (bx, by, w, h) => {
     ctx.save(); ctx.globalAlpha = on ? 0.9 : 0.5; panel(ctx, bx + 4, by + 4, w - 8, h - 8, { r: 18, lw: 3, shadow: false }); ctx.restore();
@@ -850,10 +899,12 @@ function drawHUD() {
   else if (grown < eaten + 1 && eaten > 0 && eaten < s.lv.goal.pop) { panel(ctx, 6, 52, 210, 40, { r: 18, lw: 2, fill: '#f8e2b0', shadow: false }); text(ctx, 'Need more food', 111, 73, { size: 26, color: '#8a4a08', align: 'center' }); }
 }
 function drawHint() {
-  if (g.sim.level !== 0 || g.hintHidden) return;
+  if (g.sim.level !== 0 || g.hintHidden || g.gathering) return;
   const idx = HINTS_L1.findIndex(h => !h.done(g.sim)); const h = HINTS_L1[idx === -1 ? HINTS_L1.length - 1 : idx];
-  const lines = wrap(ctx, h.text, 560, 26);
-  const x = 236, y = MY + 8, w = 600, hh = 24 + lines.length * 32;
+  // with a card open it moves into the half of the map the card leaves free
+  const half = g.card ? (g.card.side === 'left' ? 512 : 0) : null, w = half === null ? 600 : 480;
+  const lines = wrap(ctx, h.text, w - 40, 26);
+  const x = half === null ? 236 : half + 16, y = MY + 8, hh = 24 + lines.length * 32;
   button('hint', x, y, w, hh, () => { g.hintHidden = true; }, () => {
     panel(ctx, x, y, w, hh, { alpha: 0.95, r: 16, lw: 3 });
     lines.forEach((ln, k) => text(ctx, ln, x + 20, y + 28 + k * 32, { size: 26, weight: 500 }));
@@ -867,14 +918,24 @@ function drawBanner() {
   else if (g.banner && g.banner.warn && g.t - g.banner.t < 2.5) { str = g.banner.str; warn = true; }
   if (!str && g.waiting && g.sim.level > 0) str = 'Days start when you build';
   if (!str) return;
+  // An open card covers half the map: the banner moves into the other half (left of the zoom
+  // buttons there), its text smaller or on two lines so it never reaches the card.
+  let x0 = MX + 6, x1 = MX + VIEW.w - 6;
+  if (g.card) { if (g.card.side === 'left') { x0 = 512 + 6; x1 = zoomButtonsShown() ? MX + VIEW.w - 112 : MX + VIEW.w - 6; } else x1 = 512 - 6; }
+  const pad = warn ? 60 : 90, room = x1 - x0;
+  let size = 32, lines = [str];
+  while (size > 26 && measure(ctx, str, size) + pad > room) size -= 2;
+  if (measure(ctx, str, size) + pad > room) lines = wrap(ctx, str, room - pad, size, 600);
+  const lh = size + 8, h = lines.length === 1 ? 60 : 24 + lines.length * lh;
+  const w = Math.min(room, Math.max(...lines.map(l => measure(ctx, l, size))) + pad), cx = (x0 + x1) / 2, x = cx - w / 2, y = MY + 530 - h;
   // room for the lantern on the left, so it never sits on the first letter
-  const w = measure(ctx, str, 32) + (warn ? 60 : 90), x = 512 - w / 2, y = MY + 470;
-  panel(ctx, x, y, w, 60, { fill: warn ? '#f2d0b8' : '#fff1c8', r: 30, lw: 3 });
-  if (!warn) lanternIcon(ctx, x + 28, y + 30, 40);
-  text(ctx, str, 512 + (warn ? 0 : 22), y + 31, { size: 32, align: 'center' });
+  panel(ctx, x, y, w, h, { fill: warn ? '#f2d0b8' : '#fff1c8', r: 30, lw: 3 });
+  if (!warn) lanternIcon(ctx, x + 28, y + h / 2, 40);
+  lines.forEach((ln, k) => text(ctx, ln, cx + (warn ? 0 : 22), y + h / 2 + 1 + (k - (lines.length - 1) / 2) * lh, { size, align: 'center' }));
 }
 function drawToast() {
   const tt = g.toast; if (!tt || g.t - tt.t > 1.8) return;
+  if (!inScope(tt)) { g.toast = null; return; }
   const a = Math.min(1, (1.8 - (g.t - tt.t)) * 3);
   const w = Math.min(480, measure(ctx, tt.str, 26, 500) + 40);
   let x = 512 - w / 2, y = MY + 220;
@@ -907,7 +968,7 @@ function drawSide() {
   TABS.forEach((tb, i) => {
     button('tab' + i, tabX[i], 96, tabW[i], 96, () => { g.tab = i; A.sfx('sfx-click'); }, (x, y, w, h) => {
       ctx.fillStyle = g.tab === i ? C.parch : '#cbb486'; rr(ctx, x + 4, y + 4, w - 8, h - 4, 14); ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 3; ctx.stroke();
-      drawBuilding(ctx, tb.icon, x + w / 2 - 22, y + 8, { sx: 0.7, sy: 0.7 });
+      ctx.save(); rr(ctx, x + 4, y + 4, w - 8, h - 4, 14); ctx.clip(); drawBuilding(ctx, tb.icon, x + w / 2 - 22, y + 8, { sx: 0.7, sy: 0.7 }); ctx.restore();
       text(ctx, tb.name, x + w / 2, y + h - 18, { size: 26, align: 'center' });
     });
   });
@@ -928,8 +989,11 @@ function slot(kind, k, x, y, w, h) {
   button('slot' + k, x, y, w, h, () => selectTool(kind), () => {
     ctx.fillStyle = g.tool === kind ? C.honey : unlocked ? C.parch : '#cdbd99'; rr(ctx, x + 4, y + 4, w - 8, h - 8, 14); ctx.fill();
     ctx.strokeStyle = g.tool === kind ? '#8a4a10' : C.ink; ctx.lineWidth = g.tool === kind ? 5 : 2.5; ctx.stroke();
+    // the sprite stands on y + 66; a tall one is scaled down so its art starts below the slot's top edge
     ctx.save(); if (!unlocked) ctx.globalAlpha = 0.35;
-    drawBuilding(ctx, kind, x + w / 2 - 32, y + 2, {});
+    rr(ctx, x + 4, y + 4, w - 8, h - 8, 14); ctx.clip();
+    const sc = Math.min(1, 58 / (88 - spriteHead(kind)));
+    drawBuilding(ctx, kind, x + w / 2 - 32, y + 2, { sx: sc, sy: sc });
     ctx.restore();
     text(ctx, SHORT[kind], x + w / 2, y + 88, { size: 26, align: 'center', maxW: w - 12 });
     if (unlocked) {
@@ -1045,8 +1109,9 @@ function drawOutlinePill() {
   const n = outlinedHomes(g, g.sim).length;
   const a = n ? 'Unhappy homes outlined · tap' : 'No unhappy homes · tap', b = 'to hide';
   const wa = measure(ctx, a, 26), wb = measure(ctx, b, 26), w = wa + wb + 76, h = 48;
-  const hintH = g.sim.level === 0 && !g.hintHidden ? 110 : 0;
-  const x = MX + VIEW.w / 2 - w / 2, y = MY + 10 + hintH;
+  const hintH = g.sim.level === 0 && !g.hintHidden ? (g.card ? 142 : 110) : 0;
+  const cx = g.card ? (g.card.side === 'left' ? 768 : 256) : MX + VIEW.w / 2; // beside an open card, not under it
+  const x = cx - w / 2, y = MY + 10 + hintH;
   button('outlinepill', x, y, w, h, () => { A.sfx('sfx-click'); g.outlines = false; }, () => {
     panel(ctx, x, y, w, h, { r: 24, fill: '#fde6b8', lw: 3, alpha: 0.96 });
     text(ctx, a, x + 20, y + h / 2 + 1, { size: 26, weight: 500 });
@@ -1132,6 +1197,7 @@ function followWish(w) {
   Cam.animateTo(Cam.targetFor((w.tile.x + 0.5) * TS, (w.tile.y + 0.5) * TS, z));
 }
 function drawCard() {
+  g.cardScroll = null;
   const c = g.card; if (!c) return;
   const s = g.sim, x = c.side === 'left' ? 0 : 512, y = 48, w = CARD.w, h = CARD.h, bottom = y + h - 18;
   panel(ctx, x + 4, y + 4, w - 8, h - 8, { r: 20, alpha: 0.97 });
@@ -1141,15 +1207,36 @@ function drawCard() {
   const L = x + CARD.pad, BW = w - 2 * CARD.pad;
   if (c.type === 'goals') {
     const gs = S.goals(s); if (c.first) gs.sort((a, b) => (b.id === c.first) - (a.id === c.first));
-    let yy = cardHeader(x, y, (ix, iy, sz) => chipIcon(gs[0], ix + sz / 2, iy + sz / 2, 1.6), 'Goals') + 14;
-    const items = gs.map(goal => ({ goal, lines: wrap(ctx, goalLine(goal, s.lv), BW - 64, 26) }));
-    const need = items.reduce((a, it) => a + it.lines.length * 30, 0), gap = Math.max(6, Math.min(16, (bottom - yy - need) / items.length));
-    for (const [i, it] of items.entries()) {
+    const top = cardHeader(x, y, (ix, iy, sz) => chipIcon(gs[0], ix + sz / 2, iy + sz / 2, 1.6), 'Goals') + 14, room = bottom - top;
+    // Every goal in full. When they don't all fit (level 5 has six), the list scrolls: drag or wheel
+    // over it, with a scroll bar and a fade showing there is more.
+    let items = gs.map(goal => ({ goal, lines: wrap(ctx, goalLine(goal, s.lv), BW - 64, 26) }));
+    let need = items.reduce((a, it) => a + it.lines.length * 30, 0);
+    const scrolls = need + 6 * (items.length - 1) > room;
+    if (scrolls) { items = gs.map(goal => ({ goal, lines: wrap(ctx, goalLine(goal, s.lv), BW - 84, 26) })); need = items.reduce((a, it) => a + it.lines.length * 30, 0); }
+    const gap = scrolls ? 14 : Math.max(6, Math.min(16, (room - need) / items.length));
+    const total = need + gap * (items.length - 1) + 8, max = Math.max(0, total - room);
+    c.scroll = Math.max(0, Math.min(max, c.scroll || 0));
+    const clipTop = top - 18, clipBot = bottom + 10;
+    if (scrolls) g.cardScroll = { x: x + 4, y: clipTop, w: w - 8, h: clipBot - clipTop, max };
+    ctx.save(); ctx.beginPath(); ctx.rect(x + 6, clipTop, w - 12, clipBot - clipTop); ctx.clip();
+    let yy = top - c.scroll;
+    for (const it of items) {
       const hgt = it.lines.length * 30;
-      if (yy + hgt > bottom) { text(ctx, `…and ${items.length - i} more: tap their chips below`, L, Math.min(yy + 4, bottom - 6), { size: 26, weight: 500, color: C.earth }); break; }
-      chipIcon(it.goal, L + 24, yy + 4, 0.8);
-      it.lines.forEach((ln, k) => text(ctx, ln, L + 64, yy + 4 + k * 30, { size: 26, weight: 500, color: it.goal.met ? C.leaf : C.ink }));
+      if (yy + hgt > clipTop && yy - 20 < clipBot) {
+        chipIcon(it.goal, L + 24, yy + 4, 0.8);
+        it.lines.forEach((ln, k) => text(ctx, ln, L + 64, yy + 4 + k * 30, { size: 26, weight: 500, color: it.goal.met ? C.leaf : C.ink }));
+      }
       yy += hgt + gap;
+    }
+    ctx.restore();
+    if (scrolls) {
+      const fade = (fy, up) => { const gr = ctx.createLinearGradient(0, fy, 0, fy + (up ? 30 : -30)); gr.addColorStop(0, 'rgba(244,230,196,1)'); gr.addColorStop(1, 'rgba(244,230,196,0)'); ctx.fillStyle = gr; ctx.fillRect(x + 8, up ? fy : fy - 30, w - 40, 30); };
+      if (c.scroll > 0) fade(clipTop, true);
+      if (c.scroll < max) fade(clipBot, false);
+      const tx = x + w - 22, th = (clipBot - clipTop - 8) * room / total, ty = clipTop + 4 + (clipBot - clipTop - 8 - th) * (c.scroll / max);
+      ctx.save(); ctx.fillStyle = 'rgba(74,52,38,0.15)'; rr(ctx, tx, clipTop + 4, 10, clipBot - clipTop - 8, 5); ctx.fill();
+      ctx.fillStyle = 'rgba(74,52,38,0.6)'; rr(ctx, tx, ty, 10, th, 5); ctx.fill(); ctx.restore();
     }
     return;
   }
@@ -1266,22 +1353,24 @@ function drawFolkBook() {
   });
 }
 function drawComplete() {
-  const ci = g.completeInfo, lv = LEVELS[ci.level];
-  modalFrame(lv.name + '!');
+  const ci = g.completeInfo, lv = LEVELS[ci.level], nxt = LEVELS[ci.level + 1];
   const line = `${lv.name} is thriving: ${ci.pop} folk, harmony ${ci.harmony}, in ${ci.day} days`;
   const two = measure(ctx, line, 30, 500) > 640 ? [`${lv.name} is thriving:`, `${ci.pop} folk, harmony ${ci.harmony}, in ${ci.day} days`] : [line];
-  two.forEach((ln, k) => text(ctx, ln, LW / 2, 172 + k * 38, { size: 30, align: 'center', weight: 500 }));
+  // laid out top-down with even gaps (no empty band when there's no best yet), the card as tall as that, centred
+  const pc = 112 + (two.length - 1) * 38 + 78, best = ci.prevBest ? pc + 66 : 0;
+  const nt = best ? best + 50 : pc + 76, np = nt + 66, bt = nxt ? np + 64 : (best || pc + 30) + 46, h = bt + 96 + 30, y = Math.round((LH - h) / 2);
+  modalFrame(lv.name + '!', y, h);
+  two.forEach((ln, k) => text(ctx, ln, LW / 2, y + 112 + k * 38, { size: 30, align: 'center', weight: 500 }));
   // the folk who live there
   const n = ci.folk.length, step = Math.min(110, 600 / Math.max(1, n));
-  ci.folk.forEach((f, k) => portrait(ctx, f, LW / 2 + (k - (n - 1) / 2) * step, 290 + Math.sin(g.t * 3 + k) * 3, 42));
-  if (ci.prevBest) text(ctx, `Your best: ${Math.min(ci.prevBest, ci.day)} days`, LW / 2, 362, { size: 26, align: 'center', weight: 500, color: C.earth });
-  const nxt = LEVELS[ci.level + 1];
+  ci.folk.forEach((f, k) => portrait(ctx, f, LW / 2 + (k - (n - 1) / 2) * step, y + pc + Math.sin(g.t * 3 + k) * 3, 42));
+  if (best) text(ctx, `Your best: ${Math.min(ci.prevBest, ci.day)} days`, LW / 2, y + best, { size: 26, align: 'center', weight: 500, color: C.earth });
   if (nxt) {
-    text(ctx, 'Next: ' + nxt.name + ', new folk: ' + nxt.folk.map(f => FOLK[f].name).join(' & '), LW / 2, 420, { size: 28, align: 'center', color: C.leaf, maxW: 680 });
-    nxt.folk.forEach((f, k) => portrait(ctx, f, LW / 2 + (k - (nxt.folk.length - 1) / 2) * 110, 488, 40));
+    text(ctx, 'Next: ' + nxt.name + ', new folk: ' + nxt.folk.map(f => FOLK[f].name).join(' & '), LW / 2, y + nt, { size: 28, align: 'center', color: C.leaf, maxW: 680 });
+    nxt.folk.forEach((f, k) => portrait(ctx, f, LW / 2 + (k - (nxt.folk.length - 1) / 2) * 110, y + np, 40));
   }
-  textButton('next', 'Next', 740, 556, 300, 96, nextLevel, { primary: true, size: 38 });
-  textButton('replay', 'Play again', 400, 556, 300, 96, () => { A.sfx('sfx-click'); startLevel(ci.level); });
+  textButton('next', 'Next', 740, y + bt, 300, 96, nextLevel, { primary: true, size: 38 });
+  textButton('replay', 'Play again', 400, y + bt, 300, 96, () => { A.sfx('sfx-click'); startLevel(ci.level); });
 }
 function drawVictory() {
   ctx.fillStyle = 'rgba(30,20,40,0.35)'; ctx.fillRect(0, 0, LW, LH);
@@ -1409,6 +1498,7 @@ function stateObj() {
     mapSize: s ? { w: s.lv.w, h: s.lv.h } : null, cam: { x: +cam.x.toFixed(1), y: +cam.y.toFixed(1), z: cam.z },
     toast: g.toast && g.t - g.toast.t < 1.8 ? g.toast.str : null, party: g.party ? { t: +g.party.t.toFixed(2), flying: g.party.flying, landed: g.party.landed } : null, unlocked: g.save.unlocked, done: g.save.done.slice(), best: g.save.best.slice(), slot: g.slot,
     notice: g.notice && g.t - g.notice.t < NOTICE_T ? g.notice.str : null, confirmDelete: g.confirmDel ? g.confirmDel.id : null,
+    gathering: g.gathering ? { t: +g.gathering.t.toFixed(2), walkers: g.gathering.walkers } : null,
   };
 }
 const css = (lx, ly) => ({ x: offX + lx * scale, y: offY + ly * scale });

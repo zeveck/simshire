@@ -120,6 +120,20 @@ export function lanternIcon(ctx, x, y, s) {
 }
 
 // Building sprite: 128x176 stored, drawn ts wide (ts*1.375 tall) bottom-centred on a tile of size ts at (tx, ty) top-left.
+// Transparent rows above a building sprite's art, in its 64 x 88 box (0 when unknown), so a slot can
+// scale a tall sprite (the Tree House) to fit instead of letting it poke out.
+const headCache = new Map();
+export function spriteHead(kind) {
+  const im = IMG[SPRITE_OF[kind]]; if (!im) return 0;
+  if (headCache.has(kind)) return headCache.get(kind);
+  let head = 0;
+  try {
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 88;
+    const c = cv.getContext('2d'); c.drawImage(im, 0, 0, 64, 88); const d = c.getImageData(0, 0, 64, 88).data;
+    outer: for (let y = 0; y < 88; y++) for (let i = 0; i < 64; i++) if (d[(y * 64 + i) * 4 + 3] > 24) { head = y; break outer; }
+  } catch (e) {}
+  headCache.set(kind, head); return head;
+}
 export function drawBuilding(ctx, kind, tx, ty, { alpha = 1, sx = 1, sy = 1, tint = null, ts = 64 } = {}) {
   const im = IMG[SPRITE_OF[kind]], u = ts / 64;
   ctx.save(); ctx.globalAlpha = alpha;

@@ -120,8 +120,8 @@ export function updateWalkers(g, dt) {
   const alive = new Set();
   for (const h of S.homes(s)) {
     if (h.kind === 'lair') continue;
-    const goes = gath && gath.homes.has(h.id);
-    const want = party ? h.res : Math.max(goes ? 1 : 0, Math.min(h.res, 3));
+    const places = gath ? gath.homes.get(h.id) : null; // where this home's walkers stand at the gathering
+    const want = party ? h.res : Math.max(places ? places.length : 0, Math.min(h.res, 3));
     let list = g.walkers.get(h.id); if (!list) { list = []; g.walkers.set(h.id, list); }
     alive.add(h.id);
     while (list.length < want) {
@@ -134,10 +134,9 @@ export function updateWalkers(g, dt) {
       let sp = 36;
       if (party) { w.tx = party.gx + Math.cos(w.ph * 7) * (60 + (w.ph * 37 % 120)); w.ty = party.gy + 30 + Math.sin(w.ph * 7) * (36 + (w.ph * 23 % 60)); w.wait = 0; sp = 105; }
       else if (gath) {
-        if (!goes || i > 0) { w.moving = false; return; }           // only one from each of the fullest homes walks
-        if (!w.gath) { // a place in a ring round the Well, reached in about 2 s
-          const a = w.ph * 13.7, rad = TS * (0.9 + (h.id % 5) * 0.35);
-          w.tx = gath.gx + Math.cos(a) * rad; w.ty = gath.gy + Math.sin(a) * rad * 0.55;
+        if (!places || i >= places.length) { w.moving = false; return; } // one walker per resident goes (80 at most)
+        if (!w.gath) { // its place in the rings round the Well, reached in about 2 s
+          w.tx = places[i].x; w.ty = places[i].y;
           w.gath = Math.max(60, Math.hypot(w.tx - w.x, w.ty - w.y) / 2);
         }
         sp = w.gath; w.wait = 0;
@@ -209,6 +208,7 @@ export function drawWorld(ctx, g, t) {
     rr(ctx, x * TS + 3, y * TS + 3, TS - 6, TS - 6, 12); ctx.stroke();
   }
 
+  if (g.gathering) wellGlow(ctx, g.gathering, t, false);
   // drawables sorted by foot y; sprites stand up to ~1.4 tiles above their tile
   const inX = x => x >= vt.x0 - 1 && x <= vt.x1 + 1, inY = y => y >= vt.y0 - 1 && y <= vt.y1 + 2;
   const items = [];
@@ -250,6 +250,13 @@ export function drawWorld(ctx, g, t) {
   items.sort((a, b) => a.y - b.y || a.x - b.x);
   for (const it of items) it.d();
 
+  if (g.gathering) wellGlow(ctx, g.gathering, t, true);
+  // the home whose card is open: a soft outline on its tile
+  const sel = g.card && g.card.type === 'building' ? s.b.find(o => o.id === g.card.id) : null;
+  if (sel && S.isHome(sel)) {
+    ctx.save(); ctx.lineWidth = 10 / k; ctx.strokeStyle = 'rgba(255,250,225,0.35)'; rr(ctx, sel.x * TS + 4, sel.y * TS + 4, TS - 8, TS - 8, 16); ctx.stroke();
+    ctx.lineWidth = 4 / k; ctx.strokeStyle = `rgba(255,248,215,${0.8 + 0.15 * Math.sin(t * 3)})`; rr(ctx, sel.x * TS + 4, sel.y * TS + 4, TS - 8, TS - 8, 16); ctx.stroke(); ctx.restore();
+  }
   // harmony outlines (pulsing amber)
   const outl = outlinedHomes(g, s);
   for (const h of outl) {
@@ -328,6 +335,22 @@ function drawProp(ctx, tr, x, y, t) {
   if (im) ctx.drawImage(im, -32, -88, 64, 88);
   else if (tr === 'forest') { ctx.fillStyle = C.leaf; ctx.beginPath(); ctx.arc(-10, -40, 18, 0, 7); ctx.arc(10, -34, 18, 0, 7); ctx.fill(); }
   else { ctx.fillStyle = '#8f8a80'; ctx.beginPath(); ctx.ellipse(0, -20, 26, 18, 0, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+// The gathering's warm light round the Well, growing as the folk arrive (world coordinates).
+function wellGlow(ctx, ga, t, over) {
+  const grow = Math.min(1, ga.t / 1.2), pulse = 0.92 + 0.08 * Math.sin(t * 3), R = TS * (2.6 + 0.6 * grow);
+  ctx.save();
+  ctx.translate(ga.gx, ga.gy); ctx.scale(1, 0.62);
+  const gr = ctx.createRadialGradient(0, 0, TS * 0.2, 0, 0, R);
+  if (over) {
+    ctx.globalCompositeOperation = 'lighter';
+    gr.addColorStop(0, `rgba(255,190,90,${0.30 * grow * pulse})`); gr.addColorStop(0.55, `rgba(255,150,60,${0.14 * grow * pulse})`); gr.addColorStop(1, 'rgba(255,140,60,0)');
+  } else {
+    gr.addColorStop(0, `rgba(255,214,120,${0.55 * grow})`); gr.addColorStop(0.6, `rgba(250,170,80,${0.30 * grow})`); gr.addColorStop(1, 'rgba(240,150,70,0)');
+  }
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
