@@ -106,3 +106,24 @@ Playtester and bug hunter: no must-fix. Fixed:
 - Restart asks for confirmation; victory shows stars per level; bigger party dragon and fireworks; hungry bowl icon over homes; stronger per-level colour grades.
 Not changed: sw.js keeps the template's cache:'reload' install (correctness after deploys beats one-time double download).
 All five solutions re-replayed by clicks (desktop) and taps (phone) after the fixes; verify.mjs passes; no console errors.
+
+## Change 1 (issues #1–#5, #7–#10), review round 1 — 2026-12-08
+
+Player (sonnet): must-fix whole-map zoom too small to tap on phones; a fifth top button under 93 logical.
+Should: Would-like only actionable + tappable; gathering off screen; ctrl+wheel zoom; touch slop 12 and
+pinch steps; Inn square vs viewport; animate automatic pans; reply on #6 (not done: gamegen never comments
+on issues; #6 goes to the owner in the report). Nice: slot cap/Latest mark, gathering text, best-days
+line, edge arrows.
+
+Builder (sonnet): must-fix full-map terrain cache too big for iOS canvases; no camera/coordinate model
+(MX + x*TS in ~25 places, W/H constants); pointer map, slop, pinch cancel, wheel, keyboard re-clamp;
+old 16x9 in-progress level can't load, settings in the save, per-slot vs shared progress; recorded
+solutions, verify.mjs and the hook; who proves the rebalance. Should: RANGE/INN_RANGE constants and
+text; toasts/cards vs viewport; gathering walk path, cap, timing, hook; save/continue screens; nice:
+64-based constants, mini maps, sw bump.
+
+All resolved in CHANGE_1.md "Decisions after review round 1" (three zoom levels with overview for
+navigation, +/− on the map corner, one camera, chunked culled terrain, pointer rules, slots as whole
+games with settings shared and the old level dropped with a toast, goals frozen before maps and each
+level proved by two independent layouts, hook additions, Would-like only actionable, gathering on
+overview with 40 walkers for 3 s). Converged: no open must-fix.

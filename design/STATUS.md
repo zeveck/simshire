@@ -7,6 +7,7 @@
 ## Requests
 
 - (2026-11-13, run for the owner) `/gamegen --feedback on --publish --no-confirm`
+- (2026-12-08) `/gamegen:gamegen --fix all --publish --no-confirm --out simshire` — #1 House popup has icon/title overlap; #2 Hard to tell what people want; #3 Map too tight; #4 Star ratings are meh; #5 Save/load; #6 More levels? (a question: left for the owner); #7 Heart goal "outlines" never go away; #8 "The people are gathering" is confusing; #9 "Food" is a weird category title; #10 "Inn" should have wider range (https://github.com/zeveck/simshire/issues)
 
 ## Settings
 
@@ -16,6 +17,7 @@
 - Budget: $20
 - Review rounds: 2
 - Folder: /workspaces/gg-test2 (was empty)
+- Saves: many (from #5)
 - Feedback: on ("Report a bug" on the title and pause menus; shortcut Ctrl+Shift+F; F alone is the speed key)
 
 ## Available
@@ -39,3 +41,10 @@
 - [x] 8 Wrap up — social card, README, Pages workflow; served at http://localhost:1937
 - [x] Change (2026-11-13): `--feedback on` — gh-feedback bundled in game/vendor, "Report a bug" on the title and pause menus (mouse, touch, and keyboard: arrows/Tab move a focus ring, Enter picks), Ctrl+Shift+L, keys with Ctrl/Cmd held ignored; play-tested at 1280x720, 800x600, iPhone 15 sideways and upright; all 5 solutions replayed with 0 report opens
 - [x] Change (2026-11-14): Report a bug: updated to the fixed form (gh-feedback 2026.11.14), and the shortcut is now Ctrl+Shift+F
+
+## Change 1 (2026-12-08): issues #1–#5, #7–#10
+
+- [x] Design change: design/CHANGE_1.md; one review round (Player, Builder), all must-fix resolved (REVIEW_LOG.md)
+- [ ] Build (helper; progress .gamegen/progress/change1.md)
+- [ ] Play-test, review, polish, README, publish
+Budget for this change: $20 (no new art planned).
