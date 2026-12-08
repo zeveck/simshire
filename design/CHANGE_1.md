@@ -206,3 +206,435 @@ hook's day stepping completes it at once. Level 5 keeps its party.
 "Your best: N days" only when there was an earlier finish, and Next.
 
 **sw.js:** the service worker version is bumped so players get the new files.
+
+## Reference layouts (written by the builder)
+
+Every goal above is kept as fixed; none needed lowering. Each level has two layouts, made separately
+(different Well side or crossing, different home spots), and `node design/solutions/verify.mjs`
+replays both: every building legal when placed (its own checks of terrain, the shire flood fill,
+touch rules, cost and limits), every tile in bounds, wood and stone never negative, its own
+happiness and goal code agreeing with the game's, all goals met at the last 4 day-ends, nobody
+hungry at the end, and the final numbers equal to the ones below. The step lists were made with
+`node tools/layout.mjs <level> "<tool x,y; …>" --write <file>`, which waits days whenever the next
+building isn't affordable yet, then runs days until the level completes.
+
+**Gathering timing.** The banner counts honestly: the first day-end with every goal met shows
+"All goals met! Hold them 3 more days: 3", then 2, then 1, and at the next met day-end (0) the folk
+gather. So a level completes at the 4th day-end in a row with every goal met (`GATHER_DAYS = 3` in
+sim.js). The days below include that.
+
+**Maps.** Legend as in GAME_DESIGN.md (`.` grass, `T` forest, `~` water, `^` rock, `L` lair shelf,
+`W` Old Well); the exact rows are in `game/src/data.js` and drawn in the layouts below. Starter
+hamlets (residents in brackets): L2 Farm 5,5 · Orchard 8,5 · Burrow 6,6 (4) · Burrow 8,6 (4), 8
+folk, food 8/12. L3 Farm 4,6 · Orchard 6,7 · Burrow 6,5 (4) · Burrow 7,7 (4) · Mine 21,6 · Stone
+Hall 22,8 (3), 11 folk, food 11/12. L4 Farm 1,5 · Farm 1,6 · Orchard 3,7 · Garden 3,4 · Tree House
+1,1 (3) · Burrow 4,5 (4) · Burrow 4,7 (4) · Stone Hall 3,9 (3), 14 folk, food 14/20. L5 Farm 5,9 ·
+Farm 6,9 · Orchard 4,7 · Burrow 5,5 (4) · Tree House 1,4 (3) · Burrow 4,8 (4) · Stone Hall 1,9 (3),
+14 folk, food 14/20. Crossings: L2's brook at x 12 (1 wide), L4's fen at x 13–14 (2 wide), L5's
+river at x 20; L1's and L3's ponds need no crossing. L5's lair shelf is at 16,2 and 16,3, four
+tiles from the river, so one Festival Green can reach the Lair and a Troll Bridge.
+
+**Hunger** (`design/solutions/hunger.json`, level 2): Burrow 3,3 (away from the Orchard), 2 days
+(it fills to 4), clear the hamlet Farm 5,5 (food 4 for 12: Burrow 3,3 drops to 35, Grumpy), 3 days
+(one halfling leaves: 3), the Farm again, 1 day (back to 4).
+
+| Level | Layout | Buildings | Done on day | Pop / goal | Harmony / goal | Neighbours / goal |
+|---|---|---|---|---|---|---|
+| 1 | A | 9 | 10 | 16 / 14 | 70.00 / 65 | — |
+| 1 | B | 10 | 10 | 16 / 14 | 70.00 / 65 | — |
+| 2 | A | 14 | 12 | 28 / 26 (12 dwarves) | 80.61 / 72 | 5 / 5 |
+| 2 | B | 16 | 16 | 28 / 26 (12 dwarves) | 74.54 / 72 | 5 / 5 |
+| 3 | A | 18 | 22 | 37 / 36 (12 elves) | 80.81 / 75 | 7 / 7 |
+| 3 | B | 20 | 29 | 41 / 36 (12 elves) | 77.95 / 75 | 9 / 7 |
+| 4 | A | 22 | 19 | 51 / 46 (6 trolls, 20 goblins) | 79.02 / 75 | 12 / 11 |
+| 4 | B | 22 | 23 | 55 / 46 (6 trolls, 20 goblins) | 75.82 / 75 | 12 / 11 |
+| 5 | A | 28 | 40 | 60 / 58 | 84.62 / 82 | 15 / 15 |
+| 5 | B | 30 | 39 | 60 / 58 | 84.67 / 82 | 16 / 15 |
+
+Map letters: b Burrow, h Stone Hall, t Tree House, r Troll Bridge, g Goblin Warren, D Dragon Lair,
+f Farm, o Orchard, w Woodcutter, m Mine, s Smithy, k Fishing Dock, u Mushroom Patch, = Bridge,
+I Inn, n Garden, M Market, G Music Glade, F Festival Green, W the Well. Each home line: tile,
+residents, happiness, and how it adds up.
+
+#### Level 1: Green Hollow (22x13)
+
+**Layout A** (`design/solutions/level-1-a.json`): build Woodcutter 6,8 · Burrow 12,5 · Farm 9,4 · Orchard 13,6 · Garden 13,7 · Burrow 14,5 · Farm 10,4 · Burrow 12,7 · Burrow 14,7.
+
+```
+    0123456789012345678901
+  0 TTTTTT................
+  1 TTTT............~~....
+  2 TTT............~~~~...
+  3 TT..............~~~...
+  4 T........ff......~....
+  5 ............b.b.......
+  6 ..........W..o........
+  7 ............bnb.......
+  8 ....TTw...............
+  9 ...TTT..............TT
+ 10 ..TTTT.............TTT
+ 11 ..TTT.............TTTT
+ 12 .TTTT............TTTTT
+```
+
+```
+Burrow        12,5 4/4  70  50 +10 Orchard +10 Garden
+Burrow        14,5 4/4  70  50 +10 Orchard +10 Garden
+Burrow        12,7 4/4  70  50 +10 Orchard +10 Garden
+Burrow        14,7 4/4  70  50 +10 Orchard +10 Garden
+day 10 complete=true pop 16 food 20 harmony 70.00 neighbours 0 wood 15 stone 0
+goals: pop=16/14✓ harmony=70/65✓
+```
+
+**Layout B** (`design/solutions/level-1-b.json`): build Woodcutter 18,10 · Farm 8,7 · Burrow 6,3 · Garden 7,4 · Orchard 5,4 · Burrow 8,3 · Farm 9,8 · Burrow 6,5 · Burrow 4,3 · Orchard 4,5.
+
+```
+    0123456789012345678901
+  0 TTTTTT................
+  1 TTTT............~~....
+  2 TTT............~~~~...
+  3 TT..b.b.b.......~~~...
+  4 T....o.n.........~....
+  5 ....o.b...............
+  6 ..........W...........
+  7 ........f.............
+  8 ....TT...f............
+  9 ...TTT..............TT
+ 10 ..TTTT............wTTT
+ 11 ..TTT.............TTTT
+ 12 .TTTT............TTTTT
+```
+
+```
+Burrow        6,3 4/4  70  50 +10 Orchard +10 Garden
+Burrow        8,3 4/4  70  50 +10 Orchard +10 Garden
+Burrow        6,5 4/4  70  50 +10 Orchard +10 Garden
+Burrow        4,3 4/4  70  50 +10 Orchard +10 Garden
+day 10 complete=true pop 16 food 24 harmony 70.00 neighbours 0 wood 9 stone 0
+goals: pop=16/14✓ harmony=70/65✓
+```
+
+#### Level 2: Stonebrook (24x14)
+
+**Layout A** (`design/solutions/level-2-a.json`): build Woodcutter 3,1 · Mine 7,10 · Stone Hall 6,9 · Inn 6,7 · Smithy 5,8 · Stone Hall 4,8 · Garden 9,8 · Burrow 10,7 · Farm 4,5 · Stone Hall 3,9 · Farm 4,4 · Burrow 10,5 · Stone Hall 7,11 · Farm 3,5.
+
+```
+    012345678901234567890123
+  0 TTTT........~.......^^^^
+  1 TTTw........~........^^^
+  2 TT..........~.........^^
+  3 T...........~..........^
+  4 ....f.......~...........
+  5 ...fff..o.b.~...........
+  6 ......bWb...~...........
+  7 ......I...b.~.........^^
+  8 ....hs...n..~........^^^
+  9 ...h^^h.....~.......^^^^
+ 10 ...^^^^m....~......^^^^^
+ 11 ..^^^^^h....~.....^^^^^^
+ 12 ..^^^^......~....^^^^^^^
+ 13 .TT.........~....^^^^^^^
+```
+
+```
+Burrow        6,6 4/4  79  50 +10 Orchard +10 Garden +10 Inn -6 Smithy (Inn) +5 Neighbours
+Burrow        8,6 4/4  79  50 +10 Orchard +10 Garden +10 Inn -6 Smithy (Inn) +5 Neighbours
+Stone Hall    6,9 3/3  95  50 +10 Rock +10 Mine +10 Smithy +10 Inn +5 Neighbours
+Stone Hall    4,8 3/3  95  50 +10 Rock +10 Mine +10 Smithy +10 Inn +5 Neighbours
+Burrow        10,7 4/4  70  50 +10 Orchard +10 Garden
+Stone Hall    3,9 3/3  85  50 +10 Rock +10 Smithy +10 Inn +5 Neighbours
+Burrow        10,5 4/4  70  50 +10 Orchard +10 Garden
+Stone Hall    7,11 3/3  80  50 +10 Rock +10 Mine +10 Smithy
+day 12 complete=true pop 28 food 36 harmony 80.61 neighbours 5 wood 11 stone 20
+goals: pop=28/26✓ folk:dwarf=12/6✓ neighbours=5/5✓ harmony=80.61/72✓
+```
+
+**Layout B** (`design/solutions/level-2-b.json`): build Woodcutter 2,2 · Bridge 12,6 · Mine 20,8 · Stone Hall 18,10 · Farm 3,7 · Inn 17,7 · Smithy 18,8 · Stone Hall 21,7 · Garden 14,8 · Burrow 15,7 · Farm 3,6 · Orchard 16,9 · Burrow 15,9 · Stone Hall 16,12 · Farm 2,7 · Stone Hall 17,11.
+
+```
+    012345678901234567890123
+  0 TTTT........~.......^^^^
+  1 TTT.........~........^^^
+  2 TTw.........~.........^^
+  3 T...........~..........^
+  4 ............~...........
+  5 .....f..o...~...........
+  6 ...f..bWb...=...........
+  7 ..ff........~..b.I...h^^
+  8 ............~.n...s.m^^^
+  9 ....^^......~..bo...^^^^
+ 10 ...^^^^.....~.....h^^^^^
+ 11 ..^^^^^.....~....h^^^^^^
+ 12 ..^^^^......~...h^^^^^^^
+ 13 .TT.........~....^^^^^^^
+```
+
+```
+Burrow        6,6 4/4  60  50 +10 Orchard
+Burrow        8,6 4/4  60  50 +10 Orchard
+Stone Hall    18,10 3/3  95  50 +10 Rock +10 Mine +10 Smithy +10 Inn +5 Neighbours
+Stone Hall    21,7 3/3  80  50 +10 Rock +10 Mine +10 Smithy
+Burrow        15,7 4/4  79  50 +10 Orchard +10 Garden +10 Inn -6 Smithy (Inn) +5 Neighbours
+Burrow        15,9 4/4  79  50 +10 Orchard +10 Garden +10 Inn -6 Smithy (Inn) +5 Neighbours
+Stone Hall    16,12 3/3  65  50 +10 Rock +5 Neighbours
+Stone Hall    17,11 3/3  85  50 +10 Rock +10 Mine +10 Smithy +5 Neighbours
+day 16 complete=true pop 28 food 40 harmony 74.54 neighbours 5 wood 13 stone 26
+goals: pop=28/26✓ folk:dwarf=12/6✓ neighbours=5/5✓ harmony=74.54/72✓
+```
+
+#### Level 3: Elderwood (26x15)
+
+**Layout A** (`design/solutions/level-3-a.json`): build Woodcutter 2,10 · Tree House 11,7 · Garden 9,6 · Music Glade 13,6 · Tree House 12,8 · Farm 4,7 · Fishing Dock 10,3 · Tree House 10,8 · Burrow 9,9 · Inn 8,5 · Farm 3,6 · Tree House 13,7 · Smithy 20,8 · Stone Hall 21,5 · Burrow 14,9 · Farm 4,8 · Stone Hall 22,9 · Orchard 15,8.
+
+```
+    01234567890123456789012345
+  0 TTTTTTTT....~~~....TTTTTTT
+  1 TTTTTTT....~~~~~....TTTTTT
+  2 TTTTTT....~~~~~~~....TTTTT
+  3 TTTT......k~~~~~......TTTT
+  4 TT..........~~~.........TT
+  5 T.....b.I............h^^^^
+  6 ...ff...Wn...G.......m^^^^
+  7 ....f.ob...tTt.........^^^
+  8 ....f.....tTtT.o....s.h^^^
+  9 .........bTTT.b.......h^^^
+ 10 TTw...................^^^^
+ 11 TTT...................^^^^
+ 12 TTTTT.............TTT...^^
+ 13 TTTTTT..........TTTTTT....
+ 14 TTTTTTT........TTTTTTTT...
+```
+
+```
+Burrow        6,5 4/4  80  50 +10 Orchard +10 Garden +10 Inn
+Burrow        7,7 4/4  85  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours
+Stone Hall    22,8 3/3  80  50 +10 Rock +10 Mine +10 Smithy
+Tree House    11,7 3/3  95  50 +10 Forest +10 Water +10 Music Glade +10 Garden +5 Neighbours
+Tree House    12,8 3/3  85  50 +10 Forest +10 Music Glade +10 Garden +5 Neighbours
+Tree House    10,8 3/3  85  50 +10 Forest +10 Music Glade +10 Garden +5 Neighbours
+Burrow        9,9 4/4  75  50 +10 Orchard +10 Garden +5 Neighbours
+Tree House    13,7 3/3  85  50 +10 Forest +10 Water +10 Music Glade +5 Neighbours
+Stone Hall    21,5 3/3  80  50 +10 Rock +10 Mine +10 Smithy
+Burrow        14,9 4/4  65  50 +10 Orchard +5 Neighbours
+Stone Hall    22,9 3/3  80  50 +10 Rock +10 Mine +10 Smithy
+day 22 complete=true pop 37 food 45 harmony 80.81 neighbours 7 wood 6 stone 48
+goals: pop=37/36✓ folk:elf=12/6✓ neighbours=7/7✓ harmony=80.81/75✓
+```
+
+**Layout B** (`design/solutions/level-3-b.json`): build Woodcutter 5,12 · Farm 3,7 · Tree House 18,12 · Garden 15,11 · Music Glade 18,10 · Tree House 17,13 · Fishing Dock 15,4 · Tree House 19,12 · Orchard 13,11 · Burrow 14,12 · Inn 13,9 · Burrow 15,9 · Tree House 16,13 · Farm 3,8 · Smithy 20,6 · Stone Hall 22,4 · Stone Hall 21,5 · Farm 2,7 · Inn 19,4 · Burrow 19,6.
+
+```
+    01234567890123456789012345
+  0 TTTTTTTT....~~~....TTTTTTT
+  1 TTTTTTT....~~~~~....TTTTTT
+  2 TTTTTT....~~~~~~~....TTTTT
+  3 TTTT.......~~~~~......TTTT
+  4 TT..........~~~k...I..h.TT
+  5 T.....b..............h^^^^
+  6 ....f...W..........bsm^^^^
+  7 ..ff..ob...TTT.........^^^
+  8 ...f......TTTT........h^^^
+  9 ..........TTTI.b.......^^^
+ 10 TT................G...^^^^
+ 11 TTT..........o.n......^^^^
+ 12 TTTTTw........b...ttT...^^
+ 13 TTTTTT..........ttTTTT....
+ 14 TTTTTTT........TTTTTTTT...
+```
+
+```
+Burrow        6,5 4/4  60  50 +10 Orchard
+Burrow        7,7 4/4  60  50 +10 Orchard
+Stone Hall    22,8 3/3  85  50 +10 Rock +10 Mine +10 Smithy +5 Neighbours
+Tree House    18,12 3/3  85  50 +10 Forest +10 Music Glade +10 Garden +5 Neighbours
+Tree House    17,13 3/3  85  50 +10 Forest +10 Music Glade +10 Garden +5 Neighbours
+Tree House    19,12 3/3  70  50 +10 Forest +10 Music Glade
+Burrow        14,12 4/4  85  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours
+Burrow        15,9 4/4  85  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours
+Tree House    16,13 3/3  85  50 +10 Forest +10 Music Glade +10 Garden +5 Neighbours
+Stone Hall    22,4 3/3  95  50 +10 Rock +10 Mine +10 Smithy +10 Inn +5 Neighbours
+Stone Hall    21,5 3/3  95  50 +10 Rock +10 Mine +10 Smithy +10 Inn +5 Neighbours
+Burrow        19,6 4/4  59  50 +10 Inn -6 Smithy (Inn) +5 Neighbours
+day 29 complete=true pop 41 food 45 harmony 77.95 neighbours 9 wood 13 stone 58
+goals: pop=41/36✓ folk:elf=12/6✓ neighbours=9/7✓ harmony=77.95/75✓
+```
+
+#### Level 4: Fenmarsh Crossing (28x16)
+
+**Layout A** (`design/solutions/level-4-a.json`): build Troll Bridge 13,6 · Troll Bridge 14,6 · Fishing Dock 12,5 · Woodcutter 23,10 · Inn 11,7 · Mine 19,9 · Goblin Warren 17,6 · Mushroom Patch 18,9 · Market 22,8 · Goblin Warren 17,8 · Burrow 10,5 · Goblin Warren 21,7 · Stone Hall 21,6 · Farm 8,10 · Burrow 10,8 · Troll Bridge 13,8 · Farm 7,10 · Goblin Warren 20,8 · Farm 9,11 · Orchard 9,6 · Garden 8,7 · Smithy 20,5.
+
+```
+    0123456789012345678901234567
+  0 TTTT.........~~........^^^^^
+  1 TtT..........~~.........^^^^
+  2 TT...........~~..........^^^
+  3 T............~~...........^^
+  4 ...n.........~~.............
+  5 .f..b.....b.k~~.....s.......
+  6 .f...W...o...rr..g^^^h......
+  7 ...ob...n..I.~~...^^^g......
+  8 ..........b..r~..g^^g.M.....
+  9 ^^.h.........~~...um........
+ 10 ^^^....ff....~~........wTTTT
+ 11 ^^^^.....f...~~........TTTTT
+ 12 ^^^^^........~~.......TTTTTT
+ 13 ^^^^.........~~......TTTTTTT
+ 14 ^^^..........~~......TTTTTTT
+ 15 ^^...........~~.....TTTTTTTT
+```
+
+```
+Tree House    1,1 3/3  70  50 +10 Forest +10 Garden
+Burrow        4,5 4/4  70  50 +10 Orchard +10 Garden
+Burrow        4,7 4/4  75  50 +10 Orchard +10 Garden +5 Neighbours
+Stone Hall    3,9 3/3  65  50 +10 Rock +5 Neighbours
+Troll Bridge  13,6 2/2  85  50 +10 Water +10 Fishing Dock +10 Inn +5 Neighbours
+Troll Bridge  14,6 2/2  85  50 +10 Water +10 Fishing Dock +10 Inn +5 Neighbours
+Goblin Warren 17,6 5/5  75  50 +10 Mushroom Patch +10 Mine +5 Neighbours
+Goblin Warren 17,8 5/5  75  50 +10 Mushroom Patch +10 Mine +5 Neighbours
+Burrow        10,5 4/4  85  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours
+Goblin Warren 21,7 5/5  85  50 +10 Mushroom Patch +10 Mine +10 Market +5 Neighbours
+Stone Hall    21,6 3/3  85  50 +10 Rock +10 Mine +10 Smithy +5 Neighbours
+Burrow        10,8 4/4  85  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours
+Troll Bridge  13,8 2/2  85  50 +10 Water +10 Fishing Dock +10 Inn +5 Neighbours
+Goblin Warren 20,8 5/5  85  50 +10 Mushroom Patch +10 Mine +10 Market +5 Neighbours
+day 19 complete=true pop 51 food 61 harmony 79.02 neighbours 12 wood 9 stone 47
+goals: pop=51/46✓ folk:troll=6/4✓ folk:goblin=20/8✓ neighbours=12/11✓ harmony=79.02/75✓
+```
+
+**Layout B** (`design/solutions/level-4-b.json`): build Troll Bridge 13,3 · Troll Bridge 14,3 · Fishing Dock 12,2 · Inn 11,4 · Woodcutter 19,15 · Burrow 10,2 · Troll Bridge 13,4 · Mine 19,9 · Goblin Warren 23,10 · Mushroom Patch 21,10 · Goblin Warren 22,11 · Stone Hall 20,8 · Market 20,12 · Goblin Warren 21,12 · Farm 7,3 · Burrow 10,5 · Farm 7,4 · Orchard 9,4 · Goblin Warren 20,13 · Orchard 18,12 · Burrow 19,11 · Farm 8,1.
+
+```
+    0123456789012345678901234567
+  0 TTTT.........~~........^^^^^
+  1 TtT.....f....~~.........^^^^
+  2 TT........b.k~~..........^^^
+  3 T......f.....rr...........^^
+  4 ...n...f.o.I.r~.............
+  5 .f..b.....b..~~.............
+  6 .f...W.......~~...^^^.......
+  7 ...ob........~~...^^^.......
+  8 .............~~...^^h.......
+  9 ^^.h.........~~....m........
+ 10 ^^^..........~~......u.gTTTT
+ 11 ^^^^.........~~....b..gTTTTT
+ 12 ^^^^^........~~...o.MgTTTTTT
+ 13 ^^^^.........~~.....gTTTTTTT
+ 14 ^^^..........~~......TTTTTTT
+ 15 ^^...........~~....wTTTTTTTT
+```
+
+```
+Tree House    1,1 3/3  70  50 +10 Forest +10 Garden
+Burrow        4,5 4/4  70  50 +10 Orchard +10 Garden
+Burrow        4,7 4/4  75  50 +10 Orchard +10 Garden +5 Neighbours
+Stone Hall    3,9 3/3  65  50 +10 Rock +5 Neighbours
+Troll Bridge  13,3 2/2  85  50 +10 Water +10 Fishing Dock +10 Inn +5 Neighbours
+Troll Bridge  14,3 2/2  80  50 +10 Water +10 Fishing Dock +10 Inn
+Burrow        10,2 4/4  75  50 +10 Orchard +10 Inn +5 Neighbours
+Troll Bridge  13,4 2/2  85  50 +10 Water +10 Fishing Dock +10 Inn +5 Neighbours
+Goblin Warren 23,10 5/5  75  50 +10 Mushroom Patch +10 Market +5 Neighbours
+Goblin Warren 22,11 5/5  85  50 +10 Mushroom Patch +10 Mine +10 Market +5 Neighbours
+Stone Hall    20,8 3/3  75  50 +10 Rock +10 Mine +5 Neighbours
+Goblin Warren 21,12 5/5  85  50 +10 Mushroom Patch +10 Mine +10 Market +5 Neighbours
+Burrow        10,5 4/4  75  50 +10 Orchard +10 Inn +5 Neighbours
+Goblin Warren 20,13 5/5  75  50 +10 Mushroom Patch +10 Market +5 Neighbours
+Burrow        19,11 4/4  65  50 +10 Orchard +5 Neighbours
+day 23 complete=true pop 55 food 65 harmony 75.82 neighbours 12 wood 14 stone 55
+goals: pop=55/46✓ folk:troll=6/4✓ folk:goblin=20/8✓ neighbours=12/11✓ harmony=75.82/75✓
+```
+
+#### Level 5: Ember Fell (30x17)
+
+**Layout A** (`design/solutions/level-5-a.json`): build Troll Bridge 20,5 · Woodcutter 26,6 · Mine 15,2 · Dragon Lair 16,3 · Goblin Warren 15,3 · Inn 18,4 · Festival Green 17,5 · Stone Hall 16,4 · Tree House 19,2 · Troll Bridge 20,6 · Fishing Dock 19,7 · Burrow 18,6 · Mushroom Patch 14,5 · Farm 10,5 · Farm 11,5 · Garden 3,6 · Inn 3,7 · Mine 2,10 · Goblin Warren 13,8 · Burrow 17,8 · Farm 10,6 · Tree House 21,1 · Tree House 22,1 · Garden 23,2 · Stone Hall 3,11 · Burrow 2,7 · Burrow 16,7 · Farm 11,6.
+
+```
+    012345678901234567890123456789
+  0 ^^^^^^^^^.....TTTTTT~TTTTT...^
+  1 ^^^^^^^^......TTTTTT~ttT.....^
+  2 TTT^^^.........mL.Tt~..n......
+  3 TTT............gD...~.........
+  4 Tt..............h.I.~.........
+  5 T....b....ff..u..F..r.........
+  6 ...n.W....ff......b.r.....wTTT
+  7 ..bIo...........b..k~.....TTTT
+  8 ....b.......^g...b..~.....TTTT
+  9 .h...ff.............~......TTT
+ 10 ^^m.................~.......^^
+ 11 ^^^h................~......^^^
+ 12 ^^^^................~.....^^^^
+ 13 ^^^^^...............~....^^^^^
+ 14 ^^^^^^..............~...^^^^^^
+ 15 ^^^^^^^.............~..^^^^^^^
+ 16 ^^^^^^^^............~.^^^^^^^^
+```
+
+```
+Burrow        5,5 4/4  85  50 +10 Orchard +10 Garden +10 Inn +5 Dragon's warmth
+Tree House    1,4 3/3  80  50 +10 Forest +10 Garden +5 Neighbours +5 Dragon's warmth
+Burrow        4,8 4/4  90  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours +5 Dragon's warmth
+Stone Hall    1,9 3/3  90  50 +10 Rock +10 Mine +10 Inn +5 Neighbours +5 Dragon's warmth
+Troll Bridge  20,5 2/2 100  50 +10 Water +10 Fishing Dock +10 Inn +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Dragon Lair   16,3 1/1  85  50 +10 Rock +10 Mine +10 Festival Green +5 Neighbours
+Goblin Warren 15,3 5/5  90  50 +10 Mushroom Patch +10 Mine +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Stone Hall    16,4 3/3  94  50 +10 Rock +10 Mine +10 Inn -6 Tree House (Inn) +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Tree House    19,2 3/3  90  50 +10 Forest +10 Water +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Troll Bridge  20,6 2/2 100  50 +10 Water +10 Fishing Dock +10 Inn +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Burrow        18,6 4/4  80  50 +10 Inn +0 Lair (Green) +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Goblin Warren 13,8 5/5  70  50 +10 Mushroom Patch +5 Neighbours +5 Dragon's warmth
+Burrow        17,8 4/4  70  50 +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Tree House    21,1 3/3  85  50 +10 Forest +10 Water +10 Garden +5 Dragon's warmth
+Tree House    22,1 3/3  85  50 +10 Forest +10 Water +10 Garden +5 Dragon's warmth
+Stone Hall    3,11 3/3  80  50 +10 Rock +10 Mine +5 Neighbours +5 Dragon's warmth
+Burrow        2,7 4/4  90  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours +5 Dragon's warmth
+Burrow        16,7 4/4  80  50 +10 Inn +10 Festival Green +5 Neighbours +5 Dragon's warmth
+day 40 complete=true pop 60 food 62 harmony 84.62 neighbours 15 wood 16 stone 102
+goals: pop=60/58✓ households=5/5✓ dragon=85/70✓ green=6/6✓ neighbours=15/15✓ harmony=84.62/82✓
+```
+
+**Layout B** (`design/solutions/level-5-b.json`): build Troll Bridge 20,4 · Woodcutter 26,9 · Mine 15,3 · Dragon Lair 16,2 · Troll Bridge 20,3 · Goblin Warren 15,2 · Stone Hall 17,3 · Inn 19,6 · Festival Green 18,4 · Tree House 21,1 · Fishing Dock 19,5 · Burrow 18,6 · Mushroom Patch 14,4 · Farm 22,6 · Farm 23,6 · Orchard 17,7 · Goblin Warren 25,7 · Mushroom Patch 24,8 · Garden 2,6 · Mine 2,10 · Stone Hall 4,12 · Farm 22,7 · Tree House 22,0 · Burrow 22,4 · Tree House 0,3 · Burrow 23,3 · Farm 23,7 · Burrow 3,4 · Garden 23,2 · Orchard 24,4.
+
+```
+    012345678901234567890123456789
+  0 ^^^^^^^^^.....TTTTTT~TtTTT...^
+  1 ^^^^^^^^......TTTTTT~tTT.....^
+  2 TTT^^^.........gD.TT~..n......
+  3 tTT............mLh..r..b......
+  4 Tt.b..........u...F.r.b.o.....
+  5 T....b.............k~.........
+  6 ..n..W............bI~.ff...TTT
+  7 ....o............o..~.ff.gTTTT
+  8 ....b.......^.......~...u.TTTT
+  9 .h...ff.............~.....wTTT
+ 10 ^^m.................~.......^^
+ 11 ^^^.................~......^^^
+ 12 ^^^^h...............~.....^^^^
+ 13 ^^^^^...............~....^^^^^
+ 14 ^^^^^^..............~...^^^^^^
+ 15 ^^^^^^^.............~..^^^^^^^
+ 16 ^^^^^^^^............~.^^^^^^^^
+```
+
+```
+Burrow        5,5 4/4  75  50 +10 Orchard +10 Garden +5 Dragon's warmth
+Tree House    1,4 3/3  80  50 +10 Forest +10 Garden +5 Neighbours +5 Dragon's warmth
+Burrow        4,8 4/4  80  50 +10 Orchard +10 Garden +5 Neighbours +5 Dragon's warmth
+Stone Hall    1,9 3/3  80  50 +10 Rock +10 Mine +5 Neighbours +5 Dragon's warmth
+Troll Bridge  20,4 2/2 100  50 +10 Water +10 Fishing Dock +10 Inn +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Dragon Lair   16,2 1/1  85  50 +10 Rock +10 Mine +10 Festival Green +5 Neighbours
+Troll Bridge  20,3 2/2 100  50 +10 Water +10 Fishing Dock +10 Inn +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Goblin Warren 15,2 5/5  90  50 +10 Mushroom Patch +10 Mine +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Stone Hall    17,3 3/3 100  50 +10 Rock +10 Mine +10 Inn +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Tree House    21,1 3/3 100  50 +10 Forest +10 Water +10 Garden +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Burrow        18,6 4/4  90  50 +10 Orchard +10 Inn +10 Festival Green +5 Neighbours +5 Dragon's warmth
+Goblin Warren 25,7 5/5  70  50 +10 Mushroom Patch +5 Neighbours +5 Dragon's warmth
+Stone Hall    4,12 3/3  75  50 +10 Rock +10 Mine +5 Dragon's warmth
+Tree House    22,0 3/3  90  50 +10 Forest +10 Water +10 Garden +5 Neighbours +5 Dragon's warmth
+Burrow        22,4 4/4  90  50 +10 Orchard +10 Garden +10 Inn +5 Neighbours +5 Dragon's warmth
+Tree House    0,3 3/3  80  50 +10 Forest +10 Garden +5 Neighbours +5 Dragon's warmth
+Burrow        23,3 4/4  80  50 +10 Orchard +10 Garden +5 Neighbours +5 Dragon's warmth
+Burrow        3,4 4/4  80  50 +10 Orchard +10 Garden +5 Neighbours +5 Dragon's warmth
+day 39 complete=true pop 60 food 75 harmony 84.67 neighbours 16 wood 6 stone 98
+goals: pop=60/58✓ households=5/5✓ dragon=85/70✓ green=6/6✓ neighbours=16/15✓ harmony=84.67/82✓
+```
+

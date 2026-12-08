@@ -1,0 +1,13 @@
+[{"op":"place","tool":"wood","tile":[6,8]},
+ {"op":"place","tool":"burrow","tile":[12,5]},
+ {"op":"place","tool":"farm","tile":[9,4]},
+ {"op":"place","tool":"orchard","tile":[13,6]},
+ {"op":"place","tool":"garden","tile":[13,7]},
+ {"op":"place","tool":"burrow","tile":[14,5]},
+ {"op":"advanceDays","n":1},
+ {"op":"place","tool":"farm","tile":[10,4]},
+ {"op":"advanceDays","n":2},
+ {"op":"place","tool":"burrow","tile":[12,7]},
+ {"op":"advanceDays","n":2},
+ {"op":"place","tool":"burrow","tile":[14,7]},
+ {"op":"advanceDays","n":5}]
