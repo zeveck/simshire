@@ -181,8 +181,8 @@ function doTick() {
   const ev = S.tick(s);
   for (const h of ev.settlers) { FX.floater(h.x * TS + TS / 2, h.y * TS + 9, '+1', C.leaf, 30); A.sfx('sfx-settler'); }
   for (const h of ev.moveouts) { FX.floater(h.x * TS + TS / 2, h.y * TS + 9, '−1', '#c0392b', 30); A.sfx('sfx-moveout'); }
-  if (ev.gatherStart) { g.banner = { str: 'The folk are gathering…', t: g.t }; A.sfx('sfx-gathering'); }
-  if (ev.gatherBroke) g.banner = { str: 'Gathering paused', t: g.t, warn: true };
+  if (ev.gatherStart) { g.banner = { str: 'All goals met!', t: g.t }; A.sfx('sfx-goal-tick'); }
+  if (ev.gatherBroke) g.banner = { str: 'Gathering paused: a goal slipped', t: g.t, warn: true };
   if (ev.wood || ev.stone) g.resPop = g.t;
   afterChange();
   if (ev.complete) levelComplete();
@@ -201,11 +201,24 @@ function levelComplete() {
     folk: FOLK_ORDER.filter(f => hs.some(h => S.folkOf(h) === f)), t: g.t };
   g.tool = null; g.sel = null; g.card = null; g.preview = null;
   writeSlot();
-  A.sfx('sfx-level');
-  FX.confetti(512, 600, 60);
-  if (i === LEVELS.length - 1) { sv.won = true; writeSlot(); startParty(); }
-  else { g.modal = 'complete'; A.duck(true); }
+  if (i === LEVELS.length - 1) { A.sfx('sfx-level'); FX.confetti(512, 600, 60); sv.won = true; writeSlot(); startParty(); }
+  else if (g.instant) showComplete();
+  else startGathering();
 }
+// The gathering: for 3 s of real time (whatever the speed) up to 40 walkers, one from each of the
+// fullest homes, go straight to the Well, lanterns glow, then the level-complete card. A tap skips.
+const GATHER_T = 3;
+function startGathering() {
+  const s = g.sim, well = s.b.find(b => b.kind === 'well');
+  const top = S.homes(s).filter(h => h.res > 0 && h.kind !== 'lair').sort((a, b) => b.res - a.res || a.id - b.id).slice(0, 40);
+  const p = foot(well);
+  g.gathering = { t: 0, gx: p.x, gy: p.y - TS * 0.15, homes: new Set(top.map(h => h.id)), lanternTime: 1.2 };
+  Cam.animateTo(Cam.targetFor(p.x, p.y, Cam.maxZ()));
+  A.sfx('sfx-gathering');
+}
+function updateGathering(dt) { const ga = g.gathering; ga.t += dt; if (ga.t >= GATHER_T) finishGathering(); }
+function finishGathering() { if (!g.gathering) return; g.gathering = null; showComplete(); }
+function showComplete() { g.gathering = null; g.modal = 'complete'; A.duck(true); A.sfx('sfx-level'); FX.confetti(512, 600, 60); }
 function startParty() {
   const s = g.sim; const gr = s.b.find(b => b.kind === 'green') || s.b.find(b => b.kind === 'well');
   g.party = { t: 0, gx: gr.x * TS + TS / 2, gy: gr.y * TS + TS * 0.62, nextRocket: 2, flying: false, landed: false };
@@ -333,8 +346,6 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 // ---------------- load list scrolling (Load screen) ----------------
-function finishGathering() {}
-function updateGathering(dt) {}
 
 // ---------------- camera actions ----------------
 function zoomStep(dir, sx, sy) {
@@ -381,6 +392,7 @@ function mapTap(t, type) {
   } else {
     const b = g.sim.grid[t.y][t.x];
     if (b) { g.card = { type: 'building', id: b.id, side: sideFor(t) }; A.sfx('sfx-click'); if (b.kind === 'lair') A.sfx('sfx-dragon'); }
+    else { g.card = { type: 'tile', tile: { ...t }, side: sideFor(t) }; A.sfx('sfx-click'); }
   }
 }
 function actionCheck(t) { return g.tool === 'clear' ? S.canClear(g.sim, t.x, t.y) : S.canPlace(g.sim, g.tool, t.x, t.y); }
@@ -445,6 +457,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (g.screen !== 'play') return;
+  if (g.gathering && (k === 'Enter' || k === ' ' || k === 'Escape')) { finishGathering(); return; }
   if (k === 'p') { openPause(); return; }
   if (k === 'Escape') { if (g.card || g.tool) cancelTool(); else openPause(); return; }
   if (k === 'f') { cycleSpeed(); return; }
@@ -545,7 +558,7 @@ function update(dt) {
     }
   } else g.preview = null;
   if (g.sim && (g.screen === 'play' || g.screen === 'party')) updateWalkers(g, dt);
-  if (g.gathering) updateGathering(dt);
+  if (g.gathering && !g.modal) updateGathering(dt);
   if (g.party && g.screen === 'party') updateParty(dt);
   FX.update(dt);
   A.update();
@@ -595,15 +608,15 @@ function drawTitle() {
   ctx.save(); ctx.fillStyle = 'rgba(255,248,230,0.55)'; rr(ctx, 420, 40 + bob, 600, 190, 40); ctx.fill(); ctx.restore();
   text(ctx, 'Sim Shire', LW / 2, 120 + bob, { size: 120, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a', stroke: '#fff4d8', sw: 12 });
   text(ctx, 'a cozy village for every folk', LW / 2, 196 + bob, { size: 32, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 7 });
-  const has = Save.saves.last() !== null, cx = LW / 2 - 200;
-  const go2 = (id, label, x, y, w, fn) => textButton(id, label, x, y, w, 88, () => { A.sfx('sfx-click'); fn(); }, { size: 34 });
-  if (has) textButton('play', 'Continue', cx, 262, 400, 96, continueGame, { primary: true, size: 42 });
-  else textButton('play', 'New Game', cx, 262, 400, 96, newGame, { primary: true, size: 42 });
-  if (has) { go2('load', 'Load', cx, 370, 194, openLoad); go2('newgame', 'New Game', cx + 206, 370, 194, () => { g.sfxSkip = true; newGame(); }); }
-  else go2('load', 'Load', cx, 370, 400, openLoad);
-  go2('levels', 'Levels', cx, 470, 194, () => go('levels'));
-  go2('howto', 'How to play', cx + 206, 470, 194, () => { g.howtoBack = 'title'; go('howto'); });
-  if (showReport) go2('report', 'Report a bug', cx, 570, 400, openReport);
+  const has = Save.saves.last() !== null, cx = LW / 2 - 230, half = 224;
+  const go2 = (id, label, x, y, w, fn) => textButton(id, label, x, y, w, 88, () => { A.sfx('sfx-click'); fn(); }, { size: 32 });
+  if (has) textButton('play', 'Continue', cx, 262, 460, 96, continueGame, { primary: true, size: 42 });
+  else textButton('play', 'New Game', cx, 262, 460, 96, newGame, { primary: true, size: 42 });
+  if (has) { go2('load', 'Load', cx, 370, half, openLoad); go2('newgame', 'New Game', cx + 460 - half, 370, half, newGame); }
+  else go2('load', 'Load', cx, 370, 460, openLoad);
+  go2('levels', 'Levels', cx, 470, half, () => go('levels'));
+  go2('howto', 'How to play', cx + 460 - half, 470, half, () => { g.howtoBack = 'title'; go('howto'); });
+  if (showReport) go2('report', 'Report a bug', cx, 570, 460, openReport);
   muteButton(LW - 116, 16, 100, 100);
   if (!audio.ctx) text(ctx, 'Tap or press any key for sound', LW / 2, showReport ? 694 : 600, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
 }
@@ -728,7 +741,7 @@ function drawHowTo() {
   const cards = [
     ['1. Build homes', 'Pick a home in the tool column and tap a tile. Tap again (or ✓) to build. Folk move in when they are fed and content.', (x, y) => { drawBuilding(ctx, 'burrow', x - 64, y - 70, { sx: 2, sy: 2 }); }],
     ['2. Feed everyone', 'Farms, orchards, docks and mushrooms grow food. New folk only come while there is spare food: watch eaten / grown at the top.', (x, y) => { drawBuilding(ctx, 'farm', x - 104, y - 60, { sx: 1.6, sy: 1.6 }); resIcon(ctx, 'food', x + 60, y - 20, 64); }],
-    ['3. Mind loves & grudges', 'Each home scores what is within 2 tiles. Give folk what they love, keep grudges apart (an Inn halves them) and mix folk as neighbours. The preview shows every change before you build.', (x, y) => { thingIcon(ctx, 'orchard', x - 70, y - 30, 64, 'love'); thingIcon(ctx, 'smithy', x, y - 30, 64, 'hate'); roofsIcon(ctx, x + 72, y - 24, 64); }],
+    ['3. Mind loves & grudges', `Each home scores what is within ${RANGE} tiles. Give folk what they love, keep grudges apart (an Inn halves them within ${INN_RANGE} tiles) and mix folk as neighbours. Tap a home to see what it would like.`, (x, y) => { thingIcon(ctx, 'orchard', x - 70, y - 30, 64, 'love'); thingIcon(ctx, 'smithy', x, y - 30, 64, 'hate'); roofsIcon(ctx, x + 72, y - 24, 64); }],
   ];
   cards.forEach(([title, body, art], i) => {
     const x = 50 + i * 456, y = 110, w = 428, h = 480;
@@ -792,6 +805,7 @@ function drawPlay() {
   drawHUD();
   if (g.screen === 'party') { drawPartySide(); return; }
   drawHint();
+  drawOutlinePill();
   drawBanner();
   drawToast();
   drawCard();
@@ -844,7 +858,8 @@ function drawHint() {
 function drawBanner() {
   const s = g.sim;
   let str = null, warn = false;
-  if (s.gather > 0) str = `The folk are gathering… ${3 - s.gather}`;
+  if (g.gathering) str = 'The folk gather at the Well to celebrate!';
+  else if (s.gather > 0 && !s.complete) str = `All goals met! Hold them ${S.GATHER_DAYS} more days: ${S.gatherLeft(s)}`;
   else if (g.banner && g.banner.warn && g.t - g.banner.t < 2.5) { str = g.banner.str; warn = true; }
   if (!str && g.waiting && g.sim.level > 0) str = 'Days start when you build';
   if (!str) return;
@@ -875,7 +890,7 @@ function drawSide() {
   // top buttons
   iconBtn('pause', X, 0, 104, 96, openPause, (cx, cy) => { ctx.fillStyle = C.ink; rr(ctx, cx - 14, cy - 18, 10, 36, 3); ctx.fill(); rr(ctx, cx + 4, cy - 18, 10, 36, 3); ctx.fill(); });
   iconBtn('speed', X + 104, 0, 104, 96, cycleSpeed, (cx, cy) => {
-    ctx.fillStyle = C.ink; for (let k = 0; k < g.speed; k++) { const ox = cx - 22 + k * 15 + (3 - g.speed) * 7; ctx.beginPath(); ctx.moveTo(ox, cy - 14); ctx.lineTo(ox + 16, cy - 2); ctx.lineTo(ox, cy + 10); ctx.closePath(); ctx.fill(); }
+    const sp = Math.min(3, g.speed); ctx.fillStyle = C.ink; for (let k = 0; k < sp; k++) { const ox = cx - 22 + k * 15 + (3 - sp) * 7; ctx.beginPath(); ctx.moveTo(ox, cy - 14); ctx.lineTo(ox + 16, cy - 2); ctx.lineTo(ox, cy + 10); ctx.closePath(); ctx.fill(); }
     text(ctx, g.speed + 'x', cx, cy + 26, { size: 22, align: 'center' });
   });
   muteButton(X + 208, 0, 104, 96);
@@ -964,10 +979,7 @@ function drawBottom() {
   const gl = S.goals(s).slice(0, 6);
   gl.forEach((goal, i) => {
     const x = i * 128, y = Y;
-    button('chip' + i, x, y, 128, 96, () => {
-      A.sfx('sfx-click'); const hs = S.homes(g.sim); const ax = hs.length ? hs.reduce((a, h) => a + h.x, 0) / hs.length : 0; g.card = { type: 'goals', side: ax < 8 ? 'right' : 'left' }; g.tool = null;
-      g.card.first = goal.id; if (goal.id === 'harmony') g.outlines = true;
-    }, () => {
+    button('chip' + i, x, y, 128, 96, () => chipTap(goal), () => {
       ctx.fillStyle = goal.met ? '#cfe8b4' : C.parch; rr(ctx, x + 4, y + 6, 120, 84, 14); ctx.fill(); ctx.strokeStyle = goal.met ? C.green : C.ink; ctx.lineWidth = goal.met ? 4 : 2.5; ctx.stroke();
       chipIcon(goal, x + 34, y + 36);
       const v = goal.id === 'harmony' ? Math.floor(goal.value) : goal.value;
@@ -988,14 +1000,63 @@ function drawBottom() {
     ctx.strokeStyle = canCancel ? '#7a2a1a' : '#8a8070'; ctx.lineWidth = 9; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x + 46, y + 32); ctx.lineTo(x + 82, y + 68); ctx.moveTo(x + 82, y + 32); ctx.lineTo(x + 46, y + 68); ctx.stroke();
   });
 }
-function chipIcon(goal, x, y) {
-  if (goal.id === 'pop') folkIcon(ctx, x, y, 44);
-  else if (goal.id === 'folk') portrait(ctx, goal.folk, x, y, 22);
-  else if (goal.id === 'harmony') heart(ctx, x, y, 38);
-  else if (goal.id === 'neighbours') roofsIcon(ctx, x, y + 4, 44);
-  else if (goal.id === 'dragon') portrait(ctx, 'dragon', x, y, 22);
-  else if (goal.id === 'green') thingIcon(ctx, 'green', x, y, 44);
-  else if (goal.id === 'households') { ['halfling', 'dwarf', 'elf'].forEach((f, i) => portrait(ctx, f, x - 12 + i * 12, y, 14)); }
+// A goal chip opens the goals card on the half of the map away from the homes. The harmony chip is a
+// toggle: on, it outlines the homes below the target and frames them beside the card; again, off.
+function chipTap(goal) {
+  A.sfx('sfx-click'); g.tool = null; g.sel = null;
+  if (goal.id === 'harmony' && g.outlines) { g.outlines = false; if (g.card && g.card.type === 'goals') g.card = null; return; }
+  const hs = S.homes(g.sim).filter(h => h.res > 0);
+  const midX = MX + VIEW.w / 2, onLeft = list => list.filter(h => Cam.tileToScreen(h.x, h.y).x < midX).length;
+  if (goal.id !== 'harmony') {
+    const left = onLeft(hs); g.card = { type: 'goals', first: goal.id, side: left > hs.length - left ? 'right' : 'left' }; return;
+  }
+  g.outlines = true;
+  const out = outlinedHomes(g, g.sim);
+  const left = onLeft(out), side = left > out.length - left ? 'right' : 'left';
+  g.card = { type: 'goals', first: 'harmony', side };
+  if (out.length) frameHomes(out, side === 'right' ? 'left' : 'right');
+}
+// Pan (300 ms) so the homes' bounding box sits in the free half of the viewport, at close or mid
+// if it fits there, else go to the overview.
+function frameHomes(list, freeHalf) {
+  const x0 = Math.min(...list.map(h => h.x)), x1 = Math.max(...list.map(h => h.x)) + 1, y0 = Math.min(...list.map(h => h.y)) - 0.5, y1 = Math.max(...list.map(h => h.y)) + 1;
+  const bw = (x1 - x0) * TS, bh = (y1 - y0) * TS, cx = (x0 + x1) / 2 * TS, cy = (y0 + y1) / 2 * TS;
+  const half = VIEW.w / 2;
+  for (const z of [Math.min(cam.z, 1), 1]) {
+    if (z > Cam.maxZ()) continue;
+    const k = Cam.kOf(z);
+    if (z <= 1 && bw * k <= half - 24 && bh * k <= VIEW.h - 24) {
+      // centre of the free half, in world px at that zoom
+      const fx = freeHalf === 'left' ? half / 2 : half + half / 2;
+      const t = Cam.clampCam({ x: cx - fx / k, y: cy - VIEW.h / k / 2, z, k }, k);
+      Cam.animateTo(t); return;
+    }
+  }
+  Cam.animateTo(Cam.targetFor(g.sim.lv.w * TS / 2, g.sim.lv.h * TS / 2, Cam.maxZ()));
+}
+// "Unhappy homes outlined · tap ♥ to hide", over the map while the outlines are on and no card is open.
+function drawOutlinePill() {
+  if (!g.outlines || (g.card && g.card.type === 'goals') || g.gathering) return;
+  const n = outlinedHomes(g, g.sim).length;
+  const a = n ? 'Unhappy homes outlined · tap' : 'No unhappy homes · tap', b = 'to hide';
+  const wa = measure(ctx, a, 26), wb = measure(ctx, b, 26), w = wa + wb + 76, h = 48;
+  const hintH = g.sim.level === 0 && !g.hintHidden ? 110 : 0;
+  const x = MX + VIEW.w / 2 - w / 2, y = MY + 10 + hintH;
+  button('outlinepill', x, y, w, h, () => { A.sfx('sfx-click'); g.outlines = false; }, () => {
+    panel(ctx, x, y, w, h, { r: 24, fill: '#fde6b8', lw: 3, alpha: 0.96 });
+    text(ctx, a, x + 20, y + h / 2 + 1, { size: 26, weight: 500 });
+    heart(ctx, x + 20 + wa + 20, y + h / 2, 26);
+    text(ctx, b, x + 20 + wa + 40, y + h / 2 + 1, { size: 26, weight: 500 });
+  });
+}
+function chipIcon(goal, x, y, k = 1) {
+  if (goal.id === 'pop') folkIcon(ctx, x, y, 44 * k);
+  else if (goal.id === 'folk') portrait(ctx, goal.folk, x, y, 22 * k);
+  else if (goal.id === 'harmony') heart(ctx, x, y, 38 * k);
+  else if (goal.id === 'neighbours') roofsIcon(ctx, x, y + 4 * k, 44 * k);
+  else if (goal.id === 'dragon') portrait(ctx, 'dragon', x, y, 22 * k);
+  else if (goal.id === 'green') thingIcon(ctx, 'green', x, y, 44 * k);
+  else if (goal.id === 'households') { ['halfling', 'dwarf', 'elf'].forEach((f, i) => portrait(ctx, f, x + (i - 1) * 12 * k, y, 14 * k)); }
 }
 
 function goalLine(goal, lv) {
@@ -1005,70 +1066,151 @@ function goalLine(goal, lv) {
     case 'folk': return `${FOLK[goal.folk].name}: ${goal.value} of ${goal.target} moved in.`;
     case 'households': return `Every folk at home: 2 lived-in homes each of halflings, dwarves, elves, trolls and goblins.` + (goal.missing.length ? ` Missing: ${goal.missing.map(fname).join(', ')}.` : '');
     case 'dragon': return goal.home ? `Dragon: happiness ${goal.value} (needs 70).` : 'Dragon: build a Lair on the glowing rock shelf.';
-    case 'green': return goal.hasGreen ? `Festival Green: a home of every folk (dragon too) within 2 tiles of it.` + (goal.missing.length ? ` Missing: ${goal.missing.map(fname).join(', ')}.` : '') : 'Festival Green: build one and gather every folk around it.';
-    case 'neighbours': return `Neighbours: ${goal.value} of ${goal.target} homes have a neighbour of another folk within 2 tiles.`;
+    case 'green': return goal.hasGreen ? `Festival Green: a home of every folk (dragon too) within ${RANGE} tiles of it.` + (goal.missing.length ? ` Missing: ${goal.missing.map(fname).join(', ')}.` : '') : 'Festival Green: build one and gather every folk around it.';
+    case 'neighbours': return `Neighbours: ${goal.value} of ${goal.target} homes have a neighbour of another folk within ${RANGE} tiles.`;
     case 'harmony': {
       const below = S.homes(g.sim).filter(h => h.res > 0 && S.happiness(g.sim, h) < goal.target).length;
-      return `Harmony ${Math.floor(goal.value)} of ${goal.target}.` + (goal.met ? '' : ` ${below} home${below === 1 ? ' is' : 's are'} below ${goal.target} (outlined). Add things they love, a neighbour of another folk, or an Inn near their grudges.`);
+      return `Harmony ${Math.floor(goal.value)} of ${goal.target}.` + (goal.met ? '' : ` ${below} home${below === 1 ? ' is' : 's are'} below ${goal.target}${g.outlines ? ' (outlined)' : ''}. Tap one to see what it would like: things they love, a neighbour of another folk, or an Inn within ${INN_RANGE} tiles of their grudges.`);
     }
   }
   return '';
 }
 
+// ---------------- info cards ----------------
+// Every card: a 96x96 icon box at the top-left, the title to its right (wrapped, 2 lines at most,
+// then smaller), and the body below both. Returns the body's top.
+const CARD = { w: 512, h: 576, pad: 24, icon: 96 };
+function cardHeader(x, y, drawIcon, title) {
+  const ix = x + CARD.pad, iy = y + CARD.pad;
+  ctx.save(); ctx.fillStyle = C.parchDark; rr(ctx, ix, iy, CARD.icon, CARD.icon, 18); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(74,52,38,0.35)'; ctx.stroke();
+  rr(ctx, ix, iy, CARD.icon, CARD.icon, 18); ctx.clip(); drawIcon(ix, iy, CARD.icon); ctx.restore();
+  const tx = ix + CARD.icon + 16, tw = x + CARD.w - 104 - tx;
+  let size = 36, lines = wrap(ctx, title, tw, size, 600);
+  if (lines.length > 2) { size = 30; lines = wrap(ctx, title, tw, size, 600); }
+  if (lines.length > 2) { size = 26; lines = wrap(ctx, title, tw, size, 600).slice(0, 2); }
+  const lh = size + 6, top = iy + CARD.icon / 2 - (lines.length * lh) / 2 + lh / 2;
+  lines.forEach((ln, k) => text(ctx, ln, tx, top + k * lh, { size, maxW: tw }));
+  return iy + CARD.icon + 18;
+}
+const iconBuilding = kind => (ix, iy, sz) => drawBuilding(ctx, kind, ix + (sz - 70) / 2, iy + sz - 70, { ts: 70 });
+const TERRAIN_CARD = {
+  grass: ['Grass', 'Open meadow: most buildings stand on grass.'],
+  forest: ['Forest', 'Tree Houses stand here, and elves love it nearby. Woodcutters and Goblin Warrens must touch it.'],
+  water: ['Water', 'Bridges and Troll Bridges cross it; elves and trolls love it nearby. Fishing Docks must touch it.'],
+  rock: ['Rock', 'Dwarves and the dragon love it nearby. Stone Halls and Mines must touch it, and Goblin Warrens may.'],
+  shelf: ['Glowing rock shelf', 'Warm rock: the only place for the Dragon Lair. It counts as rock.'],
+};
+const ROLE = () => ({
+  inn: `Liked within ${RANGE} tiles. Halves the grudges of every home within ${INN_RANGE} tiles.`,
+  green: `+10 to homes within ${RANGE} tiles; calms the halflings' fear of the Lair; the party spot.`,
+  bridge: 'Joins land across water.', well: 'The heart of the shire: every tile you can reach from here is in the shire.',
+  garden: 'A lovely spot.', smithy: 'Ringing hammers.', glade: 'Music under the stars.',
+});
+const an = name => (/^[AEIOU]/.test(name) ? 'An ' : 'A ') + name;
+function wishText(w) {
+  if (w.why === 'food') return "Build food: they're hungry";
+  if (w.why === 'neighbour') return 'A neighbour of another folk';
+  if (w.why === 'inn') return `An Inn within ${INN_RANGE} tiles: halves their grudges`;
+  return `${an(B[w.kind].name)} within ${RANGE} tiles`;
+}
+let wishCache = { key: '', list: [] };
+function wishesFor(b) {
+  const s = g.sim, key = b.id + ':' + s.nextId + ':' + s.day + ':' + s.b.length + ':' + S.residents(s) + ':' + s.wood + ':' + s.stone;
+  if (wishCache.key !== key) wishCache = { key, list: S.wishes(s, b, 4) };
+  return wishCache.list;
+}
+// A "Would like" entry: pick that tool and pan to the best tile, its preview shown.
+function followWish(w) {
+  A.sfx('sfx-click');
+  g.tool = w.kind; g.card = null; g.sel = { ...w.tile }; g.hover = null; g.cursor = null; g.tab = tabOf(w.kind);
+  const z = Cam.isOverview() ? 1 : cam.z;
+  Cam.animateTo(Cam.targetFor((w.tile.x + 0.5) * TS, (w.tile.y + 0.5) * TS, z));
+}
 function drawCard() {
   const c = g.card; if (!c) return;
-  const s = g.sim, x = c.side === 'left' ? 0 : 512, y = 48, w = 512, h = 576;
+  const s = g.sim, x = c.side === 'left' ? 0 : 512, y = 48, w = CARD.w, h = CARD.h, bottom = y + h - 18;
   panel(ctx, x + 4, y + 4, w - 8, h - 8, { r: 20, alpha: 0.97 });
   button('cardclose', x + w - 100, y + 6, 96, 96, () => { g.card = null; A.sfx('sfx-click'); }, (bx, by) => {
     ctx.strokeStyle = C.ink; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(bx + 34, by + 34); ctx.lineTo(bx + 62, by + 62); ctx.moveTo(bx + 62, by + 34); ctx.lineTo(bx + 34, by + 62); ctx.stroke();
   });
+  const L = x + CARD.pad, BW = w - 2 * CARD.pad;
   if (c.type === 'goals') {
-    text(ctx, 'Goals', x + 28, y + 50, { size: 36 });
-    let yy = y + 104;
     const gs = S.goals(s); if (c.first) gs.sort((a, b) => (b.id === c.first) - (a.id === c.first));
-    for (const goal of gs) {
-      if (yy > y + h - 40) break;
-      chipIcon(goal, x + 46, yy + 14);
-      const lines = wrap(ctx, goalLine(goal, s.lv), w - 120, 26);
-      lines.forEach((ln, k) => text(ctx, ln, x + 86, yy + k * 30, { size: 26, weight: 500, color: goal.met ? C.leaf : C.ink }));
-      yy += Math.max(56, lines.length * 30 + 18);
+    let yy = cardHeader(x, y, (ix, iy, sz) => chipIcon(gs[0], ix + sz / 2, iy + sz / 2, 1.6), 'Goals') + 14;
+    const items = gs.map(goal => ({ goal, lines: wrap(ctx, goalLine(goal, s.lv), BW - 64, 26) }));
+    const need = items.reduce((a, it) => a + it.lines.length * 30, 0), gap = Math.max(6, Math.min(16, (bottom - yy - need) / items.length));
+    for (const [i, it] of items.entries()) {
+      const hgt = it.lines.length * 30;
+      if (yy + hgt > bottom) { text(ctx, `…and ${items.length - i} more: tap their chips below`, L, Math.min(yy + 4, bottom - 6), { size: 26, weight: 500, color: C.earth }); break; }
+      chipIcon(it.goal, L + 24, yy + 4, 0.8);
+      it.lines.forEach((ln, k) => text(ctx, ln, L + 64, yy + 4 + k * 30, { size: 26, weight: 500, color: it.goal.met ? C.leaf : C.ink }));
+      yy += hgt + gap;
     }
+    return;
+  }
+  if (c.type === 'tile') {
+    const { x: tx, y: ty } = c.tile, ch = s.lv.map[ty][tx], t = ch === 'L' ? 'shelf' : S.terr(s.lv, tx, ty), [name, body] = TERRAIN_CARD[t];
+    let yy = cardHeader(x, y, (ix, iy, sz) => {
+      if (t === 'grass') { const im = IMG['ter-grass']; if (im) ctx.drawImage(im, ix, iy, sz, sz); else { ctx.fillStyle = C.meadow; ctx.fillRect(ix, iy, sz, sz); } }
+      else thingIcon(ctx, t === 'shelf' ? 'rock' : t, ix + sz / 2, iy + sz / 2, sz - 8);
+    }, name) + 10;
+    for (const ln of wrap(ctx, body, BW, 26)) { text(ctx, ln, L, yy, { size: 26, weight: 500 }); yy += 32; }
+    const fans = FOLK_ORDER.filter(f => FOLK[f].loves.includes(t === 'shelf' ? 'rock' : t) && s.lv.tools.includes(FOLK[f].home));
+    if (fans.length) { yy += 20; heart(ctx, L + 18, yy, 28); text(ctx, 'Loved by', L + 44, yy, { size: 26 }); fans.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 60, 30)); yy += 110; }
+    if (!S.inShire(s)[ty][tx]) text(ctx, 'Not in the shire yet: build a bridge to reach it.', L, Math.min(yy + 10, bottom - 10), { size: 26, weight: 500, color: C.red, maxW: BW });
     return;
   }
   const b = s.b.find(o => o.id === c.id); if (!b) { g.card = null; return; }
   const d = B[b.kind];
   if (d.folk) {
     const lines = [], v = S.happiness(s, b, lines), m = S.mood(v);
-    text(ctx, d.name, x + 28, y + 50, { size: 36 });
-    portrait(ctx, d.folk, x + 84, y + 150, 56);
-    text(ctx, FOLK[d.folk].name, x + 160, y + 116, { size: 28, color: C.earth });
-    text(ctx, `${b.res} / ${d.cap} living here`, x + 160, y + 152, { size: 26, weight: 500 });
-    moodIcon(ctx, m, x + 176, y + 190, 28);
-    text(ctx, `${v}  ${m[0].toUpperCase() + m.slice(1)}`, x + 200, y + 191, { size: 28 });
-    ctx.fillStyle = C.ink; ctx.globalAlpha = 0.25; ctx.fillRect(x + 28, y + 226, w - 56, 2); ctx.globalAlpha = 1;
-    text(ctx, '50  Base', x + 40, y + 256, { size: 26, weight: 500, color: C.grey });
+    let yy = cardHeader(x, y, (ix, iy, sz) => portrait(ctx, d.folk, ix + sz / 2, iy + sz / 2, sz / 2 - 2, { ring: 'rgba(0,0,0,0)' }), d.name);
+    text(ctx, `${FOLK[d.folk].name}: ${b.res} of ${d.cap} living here`, L, yy, { size: 26, color: C.earth, maxW: BW }); yy += 38;
+    moodIcon(ctx, m, L + 16, yy, 28);
+    text(ctx, `${v}  ${m[0].toUpperCase() + m.slice(1)}`, L + 42, yy + 1, { size: 28 });
+    text(ctx, '(from 50)', L + 42 + measure(ctx, `${v}  ${m[0].toUpperCase() + m.slice(1)}`, 28) + 12, yy + 1, { size: 26, weight: 500, color: C.grey }); yy += 26;
+    ctx.fillStyle = C.ink; ctx.globalAlpha = 0.25; ctx.fillRect(L, yy, BW, 2); ctx.globalAlpha = 1; yy += 22;
+    const status = b.res < d.cap && v < 40 ? ['Too grumpy for new settlers', C.red] : b.res < d.cap && S.foodProd(s) < S.residents(s) + 1 ? ['Settlers need spare food', '#9a5a08'] : null;
+    const wl = wishesFor(b), wishH = 44;
+    // the happiness lines in one or two columns, so the "Would like" list always fits
+    const room = bottom - yy - (status ? 34 : 0) - 40 - Math.max(1, wl.length) * wishH;
+    const cols = lines.length * 28 > room && lines.length > 1 ? 2 : 1, perCol = Math.ceil(lines.length / cols), colW = BW / cols;
     lines.forEach((ln, k) => {
-      const yy = y + 256 + (k + 1) * 34;
+      const cx = L + Math.floor(k / perCol) * colW, ly = yy + (k % perCol) * 28;
       const col = ln.v > 0 ? '#2f7a2a' : ln.v < 0 ? '#b0392b' : C.grey;
-      text(ctx, (ln.v > 0 ? '+' : ln.v < 0 ? '−' : '±') + Math.abs(ln.v), x + 40, yy, { size: 26, color: col });
-      text(ctx, ln.text, x + 104, yy, { size: 26, weight: 500 });
+      text(ctx, (ln.v > 0 ? '+' : ln.v < 0 ? '−' : '±') + Math.abs(ln.v), cx + 4, ly, { size: 26, color: col });
+      text(ctx, ln.text, cx + 60, ly, { size: 26, weight: 500, maxW: colW - 66 });
     });
-    if (b.res < d.cap && v < 40) text(ctx, 'Too grumpy for new settlers', x + 28, y + h - 36, { size: 26, color: C.red });
-    else if (b.res < d.cap && S.foodProd(s) < S.residents(s) + 1) text(ctx, 'Settlers need spare food', x + 28, y + h - 36, { size: 26, color: '#9a5a08' });
+    if (!lines.length) text(ctx, 'Nothing nearby yet', L + 4, yy, { size: 26, weight: 500, color: C.grey });
+    yy += Math.max(1, perCol) * 28 + 10;
+    // Would like
+    text(ctx, 'Would like', L, yy, { size: 28, color: C.leaf }); yy += 32;
+    const maxW = Math.max(1, Math.floor((bottom - yy - (status ? 34 : 0)) / wishH));
+    if (!wl.length) { text(ctx, "Nothing more: they're as happy as can be", L + 4, yy + 4, { size: 26, weight: 500, color: C.grey, maxW: BW - 8 }); yy += wishH; }
+    wl.slice(0, maxW).forEach((wsh, i) => {
+      const by = yy + i * wishH - 18;
+      button('wish' + i, L, by, BW, wishH - 4, () => followWish(wsh), () => {
+        ctx.fillStyle = 'rgba(207,232,180,0.55)'; rr(ctx, L, by, BW, wishH - 4, 12); ctx.fill(); ctx.strokeStyle = 'rgba(63,110,58,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+        thingIcon(ctx, wsh.k, L + 22, by + (wishH - 4) / 2, 34);
+        const gainStr = '+' + wsh.gain, gw = measure(ctx, gainStr, 26);
+        text(ctx, wishText(wsh), L + 46, by + (wishH - 4) / 2 + 1, { size: 26, weight: 500, maxW: BW - 64 - gw });
+        text(ctx, gainStr, L + BW - 10, by + (wishH - 4) / 2 + 1, { size: 26, align: 'right', color: '#2f7a2a' });
+      });
+    });
+    if (wl.length) yy += Math.min(wl.length, maxW) * wishH;
+    if (status) text(ctx, status[0], L, Math.min(bottom - 14, yy + 10), { size: 26, color: status[1] });
   } else {
-    text(ctx, d.name, x + 28, y + 50, { size: 36 });
-    drawBuilding(ctx, b.kind, x + 40, y + 70, { sx: 1.6, sy: 1.6 });
-    let yy = y + 110;
+    let yy = cardHeader(x, y, iconBuilding(b.kind), d.name);
     const makes = [];
     if (d.food) makes.push(`+${d.food} food`); if (d.wood) makes.push(`+${d.wood} wood`); if (d.stone) makes.push(`+${d.stone} stone`);
-    const role = { inn: 'Halves grudges within 2 tiles', green: '+10 to homes within 2 tiles; calms fear of the Lair; the party spot', bridge: 'Joins land across water', well: 'The heart of the shire', garden: 'A lovely spot', smithy: 'Ringing hammers', glade: 'Music under the stars' }[b.kind];
-    if (makes.length) { text(ctx, makes.join(', ') + ' per day', x + 160, yy, { size: 28 }); yy += 40; }
-    if (role) { wrap(ctx, role, w - 190, 26).forEach(ln => { text(ctx, ln, x + 160, yy, { size: 26, weight: 500 }); yy += 32; }); }
-    yy = Math.max(yy + 20, y + 260);
+    const role = ROLE()[b.kind];
+    if (makes.length) { text(ctx, makes.join(', ') + ' per day', L, yy, { size: 28 }); yy += 40; }
+    if (role) { for (const ln of wrap(ctx, role, BW, 26)) { text(ctx, ln, L, yy, { size: 26, weight: 500 }); yy += 32; } }
+    yy += 24;
     const lov = FOLK_ORDER.filter(f => FOLK[f].loves.includes(b.kind)), hat = FOLK_ORDER.filter(f => FOLK[f].hates.includes(b.kind));
-    if (lov.length) { heart(ctx, x + 48, yy, 30); text(ctx, 'Loved by', x + 74, yy, { size: 26 }); lov.forEach((f, i) => portrait(ctx, f, x + 66 + i * 70, yy + 60, 30)); yy += 120; }
-    if (hat.length) { moodIcon(ctx, 'grumpy', x + 48, yy, 30); text(ctx, "Can't stand it", x + 74, yy, { size: 26 }); hat.forEach((f, i) => portrait(ctx, f, x + 66 + i * 70, yy + 60, 30)); yy += 120; }
-    if (b.kind !== 'well') text(ctx, 'Use Clear to move it: full refund.', x + 28, y + h - 36, { size: 26, weight: 500, color: C.earth });
+    if (lov.length) { heart(ctx, L + 18, yy, 28); text(ctx, `Loved by (within ${RANGE} tiles)`, L + 44, yy, { size: 26, maxW: BW - 50 }); lov.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 58, 30)); yy += 116; }
+    if (hat.length) { moodIcon(ctx, 'grumpy', L + 18, yy, 28); text(ctx, "Can't stand it", L + 44, yy, { size: 26 }); hat.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 58, 30)); yy += 116; }
+    if (b.kind !== 'well') text(ctx, 'Use Clear to move it: full refund.', L, Math.max(yy, bottom - 14), { size: 26, weight: 500, color: C.earth, maxW: BW });
   }
 }
 
@@ -1102,7 +1244,7 @@ function drawFolkBook() {
   ctx.fillStyle = 'rgba(60,40,20,0.45)'; ctx.fillRect(0, 0, LW, LH);
   panel(ctx, 40, 14, 1360, 692, { r: 28 });
   text(ctx, 'Folk book', LW / 2, 56, { size: 44, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
-  text(ctx, 'An Inn halves grudges nearby · a Festival Green calms fear of the dragon', LW / 2, 98, { size: 24, weight: 500, align: 'center', color: C.earth });
+  text(ctx, `Likes, grudges and neighbours count within ${RANGE} tiles · an Inn halves grudges within ${INN_RANGE} · a Festival Green calms fear of the dragon`, LW / 2, 98, { size: 24, weight: 500, align: 'center', color: C.earth });
   const known = FOLK_ORDER.filter(f => g.sim.lv.tools.includes(FOLK[f].home));
   const rowH = Math.min(100, 580 / Math.max(1, known.length));
   known.forEach((f, i) => {
@@ -1122,7 +1264,8 @@ function drawComplete() {
   const ci = g.completeInfo, lv = LEVELS[ci.level];
   modalFrame(lv.name + '!');
   const line = `${lv.name} is thriving: ${ci.pop} folk, harmony ${ci.harmony}, in ${ci.day} days`;
-  wrap(ctx, line, 640, 30).forEach((ln, k) => text(ctx, ln, LW / 2, 172 + k * 38, { size: 30, align: 'center', weight: 500 }));
+  const two = measure(ctx, line, 30, 500) > 640 ? [`${lv.name} is thriving:`, `${ci.pop} folk, harmony ${ci.harmony}, in ${ci.day} days`] : [line];
+  two.forEach((ln, k) => text(ctx, ln, LW / 2, 172 + k * 38, { size: 30, align: 'center', weight: 500 }));
   // the folk who live there
   const n = ci.folk.length, step = Math.min(110, 600 / Math.max(1, n));
   ci.folk.forEach((f, k) => portrait(ctx, f, LW / 2 + (k - (n - 1) / 2) * step, 290 + Math.sin(g.t * 3 + k) * 3, 42));
@@ -1202,8 +1345,15 @@ function syncTitleLinks() {
 }
 
 // ---------------- frame ----------------
+// What each drawn frame showed (for the play-test's flash check): one entry per change, 200 at most.
+const frameLog = [];
+function logFrame(name) {
+  const last = frameLog[frameLog.length - 1];
+  if (last && last[0] === name) last[1]++; else { frameLog.push([name, 1]); if (frameLog.length > 200) frameLog.shift(); }
+}
 function render() {
   syncTitleLinks();
+  logFrame(g.screen + (g.modal ? '>' + g.modal : '') + (g.gathering ? '>gathering' : '') + (g.confirmDel ? '>delete' : '') + (g.card ? '>card' : ''));
   const scope = g.screen + ':' + g.modal + ':' + !!g.confirmDel;
   if (scope !== g.kfScope) { g.kfScope = scope; g.kf = null; }
   g.btns = [];
@@ -1274,8 +1424,10 @@ window.__game = {
   buttonToScreen: id => { const b = g.btns.find(o => o.id === id); return b ? css(b.x + b.w / 2, b.y + b.h / 2) : null; },
   buttons: () => g.btns.map(b => b.id),
   setSpeed: n => { g.speed = Math.max(1, Math.min(20, n)); return g.speed; },
-  stepDays: n => { for (let i = 0; i < n && g.sim && !g.sim.complete; i++) doTick(); return stateObj(); },
+  // Day stepping (play-test): a gathering that this completes is finished at once.
+  stepDays: n => { g.instant = true; try { for (let i = 0; i < n && g.sim && !g.sim.complete; i++) doTick(); finishGathering(); } finally { g.instant = false; } return stateObj(); },
   layout: () => ({ scale, offX, offY, dpr }),
+  frames: () => frameLog.map(f => f.slice()),
 };
 
 // ---------------- boot ----------------

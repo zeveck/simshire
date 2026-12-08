@@ -6,7 +6,10 @@
 const VERSION = '__BUILD__';
 const FILES = [/*__FILES__*/];
 const PREFIX = 'sim-shire-';
-const CACHE = PREFIX + VERSION;
+// REV: bumped with each change to the game's files (Change 1: bigger maps, save slots), so a
+// local or unstamped copy also drops its old cache.
+const REV = 2;
+const CACHE = PREFIX + VERSION + '-r' + REV;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE)

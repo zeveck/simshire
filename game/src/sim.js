@@ -265,3 +265,53 @@ export function runSteps(levelIndex, steps) {
   }
   return s;
 }
+
+// ---------- "Would like": what would raise this home most ----------
+// Tries each candidate on every legal free tile in reach (cost ignored: wood can be waited for)
+// with the same happiness function, and keeps the gains. Returns up to `max` entries, best first:
+// { kind: the tool to pick, tile: the best tile, gain, why: 'love' | 'neighbour' | 'inn' | 'food', k }.
+const legalSoon = (s, kind, x, y) => { const r = canPlace(s, kind, x, y); return !r || /^Need \d/.test(r); };
+function withTemp(s, kind, x, y, res, fn) {
+  const b = { id: -1, kind, x, y, res, grumpy: 0 }; s.b.push(b); s.grid[y][x] = b;
+  try { return fn(); } finally { s.b.pop(); s.grid[y][x] = null; }
+}
+function bestTile(s, h, kind, range, res = 0) {
+  const base = happiness(s, h), hung = hungry(s);
+  let best = null;
+  for (let y = Math.max(0, h.y - range); y <= Math.min(s.lv.h - 1, h.y + range); y++)
+    for (let x = Math.max(0, h.x - range); x <= Math.min(s.lv.w - 1, h.x + range); x++) {
+      if (s.grid[y][x] || !legalSoon(s, kind, x, y)) continue;
+      let gain = withTemp(s, kind, x, y, res, () => happiness(s, h) - base + (hungry(s) !== hung ? (hungry(s) ? 15 : -15) : 0));
+      const d = dist(h, { x, y });
+      if (!best || gain > best.gain || (gain === best.gain && d < best.d)) best = { tile: { x, y }, gain, d };
+    }
+  return best;
+}
+export function wishes(s, h, max = 4) {
+  const f = FOLK[folkOf(h)], out = [];
+  if (hungry(s)) { // food first: the nearest legal Farm
+    let best = null;
+    for (let y = 0; y < s.lv.h; y++) for (let x = 0; x < s.lv.w; x++) {
+      if (s.grid[y][x] || !legalSoon(s, 'farm', x, y)) continue;
+      const d = dist(h, { x, y }); if (!best || d < best.d) best = { tile: { x, y }, d };
+    }
+    if (best) out.push({ kind: 'farm', tile: best.tile, gain: -HUNGRY, why: 'food', k: 'hungry' });
+  }
+  for (const k of f.loves) {
+    if (!B[k] || !s.lv.tools.includes(k)) continue;
+    const b = bestTile(s, h, k, RANGE); if (b && b.gain > 0) out.push({ kind: k, tile: b.tile, gain: b.gain, why: 'love', k });
+  }
+  if (!neighbourly(s, h)) {
+    let best = null;
+    for (const kind of Object.keys(B)) {
+      const d = B[kind]; if (!d.folk || d.folk === folkOf(h) || !s.lv.tools.includes(kind)) continue;
+      const b = bestTile(s, h, kind, RANGE, 1); if (b && b.gain > 0 && (!best || b.gain > best.gain)) best = { ...b, kind };
+    }
+    if (best) out.push({ kind: best.kind, tile: best.tile, gain: best.gain, why: 'neighbour', k: 'neighbours' });
+  }
+  const lines = []; happiness(s, h, lines);
+  if (s.lv.tools.includes('inn') && !innReaches(s, h) && lines.some(l => l.v < 0 && l.k !== 'hungry')) {
+    const b = bestTile(s, h, 'inn', INN_RANGE); if (b && b.gain > 0) out.push({ kind: 'inn', tile: b.tile, gain: b.gain, why: 'inn', k: 'inn' });
+  }
+  return out.sort((a, b) => b.gain - a.gain).slice(0, max);
+}

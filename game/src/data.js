@@ -84,7 +84,7 @@ export const LEVELS = [
   {
     name: 'Stonebrook', folk: ['dwarf'], tools: T2, start: [40, 20],
     music: 'mus-meadow', grade: 'rgba(150,160,175,0.14)',
-    intro: 'Dwarves have come down from the hills. They love rock, mines and a ringing smithy — which the halflings can\'t stand. An Inn softens any grudge nearby.',
+    intro: 'Dwarves have come down from the hills. They love rock, mines and a ringing smithy — which the halflings can\'t stand. An Inn softens every grudge within 5 tiles.',
     goal: { pop: 26, folk: { dwarf: 6 }, neighbours: 5, harmony: 72 },
     map: [
       'TTTT........~.......^^^^',
