@@ -814,7 +814,7 @@ function drawPlay() {
 }
 // + / − zoom buttons on the map's bottom-right corner
 function drawZoomButtons() {
-  if (Cam.maxZ() === 0 || (g.card && g.card.side === 'right')) return;
+  if (Cam.maxZ() === 0 || g.screen !== 'play' || (g.card && g.card.side === 'right')) return;
   const x = MX + VIEW.w - 104, y1 = MY + VIEW.h - 104, y0 = y1 - 100;
   const zbtn = (id, y, on, dir) => button(id, x, y, 96, 96, () => { if (!zoomStep(dir)) A.sfx('sfx-cant'); }, (bx, by, w, h) => {
     ctx.save(); ctx.globalAlpha = on ? 0.9 : 0.5; panel(ctx, bx + 4, by + 4, w - 8, h - 8, { r: 18, lw: 3, shadow: false }); ctx.restore();
@@ -1157,7 +1157,7 @@ function drawCard() {
     for (const ln of wrap(ctx, body, BW, 26)) { text(ctx, ln, L, yy, { size: 26, weight: 500 }); yy += 32; }
     const fans = FOLK_ORDER.filter(f => FOLK[f].loves.includes(t === 'shelf' ? 'rock' : t) && s.lv.tools.includes(FOLK[f].home));
     if (fans.length) { yy += 20; heart(ctx, L + 18, yy, 28); text(ctx, 'Loved by', L + 44, yy, { size: 26 }); fans.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 60, 30)); yy += 110; }
-    if (!S.inShire(s)[ty][tx]) text(ctx, 'Not in the shire yet: build a bridge to reach it.', L, Math.min(yy + 10, bottom - 10), { size: 26, weight: 500, color: C.red, maxW: BW });
+    if (t !== 'water' && !S.inShire(s)[ty][tx]) text(ctx, 'Not in the shire yet: build a bridge to reach it.', L, Math.min(yy + 10, bottom - 10), { size: 26, weight: 500, color: C.red, maxW: BW });
     return;
   }
   const b = s.b.find(o => o.id === c.id); if (!b) { g.card = null; return; }
@@ -1428,6 +1428,11 @@ window.__game = {
   stepDays: n => { g.instant = true; try { for (let i = 0; i < n && g.sim && !g.sim.complete; i++) doTick(); finishGathering(); } finally { g.instant = false; } return stateObj(); },
   layout: () => ({ scale, offX, offY, dpr }),
   frames: () => frameLog.map(f => f.slice()),
+  cardSide: () => g.card ? g.card.side : null,
+  closeCard: () => { g.card = null; g.outlines = false; },
+  buildingList: () => g.sim ? g.sim.b.map(b => ({ kind: b.kind, x: b.x, y: b.y })) : [],
+  // Open the info card of the building (or empty tile) at x, y, as a tap would (play-test reading aid).
+  inspect: (x, y) => { g.tool = null; const t = { x, y }; g.card = null; mapTap(t, 'mouse'); return g.card && g.card.type; },
 };
 
 // ---------------- boot ----------------
