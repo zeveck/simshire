@@ -60,9 +60,11 @@ export function fullyVisible(tx, ty) {
   return a.x >= VIEW.x - 0.5 && a.y >= VIEW.y - 0.5 && b.x <= VIEW.x + VIEW.w + 0.5 && b.y <= VIEW.y + VIEW.h + 0.5;
 }
 
+// A player move during a game-made glide lands the glide first, so zoom level and scale agree.
+function landAnim() { const a = cam.anim; if (!a) return; cam.anim = null; cam.z = a.to.z; cam.k = a.to.k; cam.x = a.to.x; cam.y = a.to.y; }
 // Player moves: immediate.
 export function panBy(dxScreen, dyScreen) {
-  cam.anim = null;
+  landAnim();
   cam.x -= dxScreen / cam.k; cam.y -= dyScreen / cam.k; clampCam();
 }
 export function set(x, y, z = cam.z) {
@@ -103,6 +105,7 @@ export const busy = () => !!cam.anim;
 // Keep a tile (keyboard cursor) at least one tile inside the viewport edge.
 export function follow(tx, ty) {
   if (!lv) return;
+  landAnim();
   const vw = VIEW.w / cam.k, vh = VIEW.h / cam.k, m = Math.min(TS, (vw - TS) / 2), my = Math.min(TS, (vh - TS) / 2);
   let { x, y } = cam;
   if (tx * TS < x + m) x = tx * TS - m; else if ((tx + 1) * TS > x + vw - m) x = (tx + 1) * TS + m - vw;

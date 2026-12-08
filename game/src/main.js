@@ -135,6 +135,7 @@ function setMusicFor(screen) {
 function go(screen) {
   if (screen !== 'party') g.party = null;
   g.screen = screen; g.modal = null; g.card = null; pauseShot = null;
+  if (screen !== 'play') g.gathering = null; // leaving mid-gathering: the moment doesn't play on another screen
   setMusicFor(screen); A.duck(false);
 }
 
@@ -320,12 +321,12 @@ canvas.addEventListener('pointerup', e => {
   if (g.screen === 'title') { return; }
   if (g.screen === 'party' && g.party && g.party.t > 4) { g.party.t = Math.max(g.party.t, 17); return; }
   if (g.gathering) { finishGathering(); return; }
-  if (d.tile && mapActive()) { const t = tileAt(p.x, p.y); if (t && t.x === d.tile.x && t.y === d.tile.y) mapTap(t, d.type); }
+  if (d.tile && d.button === 0 && mapActive()) { const t = tileAt(p.x, p.y); if (t && t.x === d.tile.x && t.y === d.tile.y) mapTap(t, d.type); }
 });
 canvas.addEventListener('pointercancel', e => { endPointer(e, true); });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 // Wheel / trackpad: plain scroll pans (shift: sideways), ctrl+wheel (and trackpad pinch) zooms a step per notch.
-let wheelAcc = 0, wheelT = 0;
+let wheelAcc = 0, wheelT = 0, wheelLocked = false;
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   if (reportOpen(e)) return;
@@ -336,9 +337,12 @@ canvas.addEventListener('wheel', e => {
   const p = toLogical(e);
   if (e.ctrlKey) {
     const now = performance.now();
-    if (now - wheelT > 400) wheelAcc = 0;
-    wheelT = now; wheelAcc += dy;
-    if (Math.abs(wheelAcc) >= (unit > 1 ? 1 : 30)) { const dir = wheelAcc < 0 ? -1 : 1; wheelAcc = -dir * 1e9; zoomStep(dir, p.x, p.y); } // one step per gesture burst
+    // one step per burst: after a step, the burst is locked until 150 ms pass with no wheel event
+    if (now - wheelT > 150) { wheelAcc = 0; wheelLocked = false; }
+    wheelT = now;
+    if (wheelLocked || g.screen === 'party') return;
+    wheelAcc += dy;
+    if (Math.abs(wheelAcc) >= (unit > 1 ? 1 : 30)) { wheelLocked = true; zoomStep(wheelAcc < 0 ? -1 : 1, p.x, p.y); }
     return;
   }
   if (e.shiftKey && !dx) { dx = dy; dy = 0; }
