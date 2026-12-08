@@ -259,13 +259,19 @@ export function drawWorld(ctx, g, t) {
   }
   // harmony outlines (pulsing amber)
   const outl = outlinedHomes(g, s);
-  for (const h of outl) {
-    ctx.save(); ctx.lineWidth = 6 / k; ctx.strokeStyle = `rgba(240,160,40,${0.55 + 0.45 * Math.sin(t * 6)})`; rr(ctx, h.x * TS + 3, h.y * TS + 3, TS - 6, TS - 6, 14); ctx.stroke(); ctx.restore();
+  if (!over) for (const h of outl) {
+    ctx.save(); ctx.lineWidth = 6 / k; ctx.strokeStyle = `rgba(240,160,40,${0.75 + 0.25 * Math.sin(t * 6)})`; rr(ctx, h.x * TS + 3, h.y * TS + 3, TS - 6, TS - 6, 14); ctx.stroke(); ctx.restore();
   }
   FX.draw(ctx, 'world');
   ctx.restore(); // back to screen space (still clipped to the viewport)
 
   if (g.party || g.gathering) drawLanterns(ctx, t, g.party || g.gathering);
+  // at the overview the tiles are small: the outlines are drawn on screen, a size that reads
+  if (over) for (const h of outl) {
+    const p = worldToScreen(h.x * TS + TS / 2, h.y * TS + TS / 2), r = Math.max(TS * k, 40) / 2 + 2;
+    ctx.save(); ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(255,250,230,0.85)'; rr(ctx, p.x - r, p.y - r, 2 * r, 2 * r, 12); ctx.stroke();
+    ctx.lineWidth = 4; ctx.strokeStyle = `rgba(235,140,20,${0.8 + 0.2 * Math.sin(t * 6)})`; rr(ctx, p.x - r, p.y - r, 2 * r, 2 * r, 12); ctx.stroke(); ctx.restore();
+  }
 
   // moods over homes, at a fixed size on screen
   const showNums = g.showNumbers && !over, ms = k >= 0.99 ? 28 : k >= 0.6 ? 24 : 16;
@@ -295,15 +301,34 @@ export function drawWorld(ctx, g, t) {
       text(ctx, String(pv.res.ghostHap), cx + 18, cy + 1, { size: 28, align: 'center' });
     }
     if (pv.kind === 'inn' && pv.tile) { // name the outer square
-      const p = worldToScreen(Math.max(0, pv.tile.x - INN_RANGE) * TS, Math.max(0, pv.tile.y - INN_RANGE) * TS);
-      const lx = Math.max(VIEW.x + 6, p.x + 6), ly = Math.max(VIEW.y + 6, p.y + 6);
-      panel(ctx, lx, ly, 196, 38, { r: 14, lw: 2, shadow: false, alpha: 0.9 });
-      text(ctx, 'calms grudges', lx + 98, ly + 20, { size: 26, align: 'center', weight: 500 });
+      const r = innLabelRect(lv, pv.tile);
+      panel(ctx, r.x, r.y, r.w, r.h, { r: 14, lw: 2, shadow: false, alpha: 0.92 });
+      text(ctx, 'calms grudges', r.x + r.w / 2, r.y + r.h / 2 + 1, { size: 26, align: 'center', weight: 500 });
     }
   }
   FX.drawFloaters(ctx, worldToScreen);
   if (outl.length) drawEdgeArrows(ctx, outl, t);
   ctx.restore();
+}
+
+// Where "calms grudges" goes: just inside an edge of the Inn's dashed square that is on screen (top,
+// then bottom, left, right), centred on the part of it in view; if no edge shows, under the ghost.
+// Always fully inside the viewport, and clear of the zoom buttons' corner.
+export function innLabelRect(lv, tile) {
+  const w = 200, h = 40, m = 8, V = VIEW;
+  const rc = rangeRect(lv, tile.x, tile.y, INN_RANGE);
+  const a = worldToScreen(rc.x0 * TS, rc.y0 * TS), b = worldToScreen((rc.x1 + 1) * TS, (rc.y1 + 1) * TS);
+  const vx0 = Math.max(a.x, V.x), vx1 = Math.min(b.x, V.x + V.w), vy0 = Math.max(a.y, V.y), vy1 = Math.min(b.y, V.y + V.h);
+  const inX = v => v > V.x + 4 && v < V.x + V.w - 4, inY = v => v > V.y + 4 && v < V.y + V.h - 4;
+  let x, y;
+  if (inY(a.y) && vx1 - vx0 > w) { x = (vx0 + vx1) / 2 - w / 2; y = a.y + m; }
+  else if (inY(b.y) && vx1 - vx0 > w) { x = (vx0 + vx1) / 2 - w / 2; y = b.y - m - h; }
+  else if (inX(a.x) && vy1 - vy0 > h * 2) { x = a.x + m; y = (vy0 + vy1) / 2 - h / 2; }
+  else if (inX(b.x) && vy1 - vy0 > h * 2) { x = b.x - m - w; y = (vy0 + vy1) / 2 - h / 2; }
+  else { const p = worldToScreen((tile.x + 0.5) * TS, (tile.y + 1) * TS); x = p.x - w / 2; y = p.y + m; }
+  x = Math.max(V.x + 6, Math.min(V.x + V.w - w - 6, x)); y = Math.max(V.y + 6, Math.min(V.y + V.h - h - 6, y));
+  if (y + h > V.y + V.h - 214 && x + w > V.x + V.w - 112) x = V.x + V.w - 112 - w; // the zoom buttons' corner
+  return { x, y, w, h };
 }
 
 // Small arrows on the viewport edge pointing at outlined homes that are off screen.

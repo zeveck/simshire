@@ -20,13 +20,21 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const params = new URLSearchParams(location.search);
 const isTouch = matchMedia('(pointer: coarse)').matches;
-const SHORT = { burrow: 'Burrow', hall: 'Hall', tree: 'Tree Hse', troll: 'Troll Br.', warren: 'Warren', lair: 'Lair', farm: 'Farm',
-  orchard: 'Orchard', dock: 'Dock', mush: 'Shrooms', wood: 'Woodcut', mine: 'Mine', market: 'Market', garden: 'Garden',
-  inn: 'Inn', smithy: 'Smithy', glade: 'Glade', green: 'Green', bridge: 'Bridge' };
-
-const LABEL = k => ({ forest: 'Forest', water: 'Water', rock: 'Rock', neighbours: 'Neighbours' })[k] || SHORT[k] || k;
-function iconRow(list, x, y, step, badge, size = 52) {
-  list.forEach((k, j) => { thingIcon(ctx, k, x + j * step, y, size, badge); text(ctx, LABEL(k), x + j * step, y + size / 2 + 18, { size: 22, align: 'center', maxW: step - 4 }); });
+// Names are the full ones everywhere (palette, intros, folk book, cards); a long one goes on two lines.
+const LABEL = k => ({ forest: 'Forest', water: 'Water', rock: 'Rock', neighbours: 'Neighbours' })[k] || (B[k] && B[k].name) || k;
+// Split a name to fit w: one line if it fits, else two (at a space, or a hyphen inside one long word).
+function nameLines(str, w, size, weight = 600) {
+  if (measure(ctx, str, size, weight) <= w) return [str];
+  const ws = str.split(' ');
+  if (ws.length > 1) { let best = null; for (let i = 1; i < ws.length; i++) { const l = [ws.slice(0, i).join(' '), ws.slice(i).join(' ')], m = Math.max(...l.map(t => measure(ctx, t, size, weight))); if (!best || m < best.m) best = { l, m }; } return best.l; }
+  const hy = { Woodcutter: ['Wood-', 'cutter'] }[str];
+  return hy && measure(ctx, str, size, weight) > w * 1.12 ? hy : [str]; // a long word squeezes a little, or splits
+}
+function iconRow(list, x, y, step, badge, size = 52, lh = 21) {
+  list.forEach((k, j) => {
+    thingIcon(ctx, k, x + j * step, y, size, badge);
+    nameLines(LABEL(k), step - 6, 22).forEach((ln, q) => text(ctx, ln, x + j * step, y + size / 2 + 15 + q * lh, { size: 22, align: 'center', maxW: step - 4 }));
+  });
 }
 
 const g = {
@@ -434,7 +442,7 @@ function mapTap(t, type) {
   if (g.tool) {
     if (type === 'mouse') tryAction(t);
     else if (g.sel && g.sel.x === t.x && g.sel.y === t.y) tryAction(t);
-    else { g.sel = t; A.sfx('sfx-click'); const r = actionCheck(t); if (r) toast(r, t); }
+    else { g.sel = t; A.sfx('sfx-click'); } // an illegal tile's reason toasts from update()
   } else {
     const b = g.sim.grid[t.y][t.x];
     if (b) { g.card = { type: 'building', id: b.id, side: sideFor(t) }; A.sfx('sfx-click'); if (b.kind === 'lair') A.sfx('sfx-dragon'); }
@@ -454,7 +462,7 @@ function tryAction(t) {
     g.born.set(b.id, g.t); A.sfx('sfx-build'); FX.dust(t.x * TS + TS / 2, t.y * TS + TS * 0.87);
     if (b.kind === 'lair') A.sfx('sfx-dragon');
   }
-  g.sel = null; g.waiting = false; afterChange();
+  g.sel = null; g.waiting = false; g.pvToasted = true; afterChange(); // no "tile taken" toast for what was just built
   return true;
 }
 
@@ -604,6 +612,13 @@ function update(dt) {
       g.preview = { key, tile: pt, kind: g.tool === 'clear' ? null : g.tool, clear: g.tool === 'clear', res, costOnly: res.reason && /^Need \d/.test(res.reason) };
     }
   } else g.preview = null;
+  // an illegal preview says why in a toast by the tile: at once for a tap or the keyboard, after a
+  // short rest for the mouse hover (so sweeping across the map doesn't flicker toasts)
+  const tk = pt ? g.tool + ':' + pt.x + ',' + pt.y : null;
+  if (tk !== g.pvTile) { g.pvTile = tk; g.pvTileT = g.t; g.pvToasted = false; }
+  if (pt && !g.pvToasted && g.preview && g.preview.res && !g.preview.res.ok && (pt !== g.hover || g.t - g.pvTileT >= 0.3)) {
+    toast(g.preview.res.reason, pt); g.pvToasted = true;
+  }
   if (g.sim && (g.screen === 'play' || g.screen === 'party')) updateWalkers(g, dt);
   if (g.gathering && !g.modal) updateGathering(dt);
   if (g.party && g.screen === 'party') updateParty(dt);
@@ -681,15 +696,20 @@ function drawLevels() {
       g.introLevel = i; go('intro');
     }, () => {
       panel(ctx, x, y, cw, h, { fill: locked ? '#ddd0b4' : C.parch, r: 22 });
-      text(ctx, `Level ${i + 1}`, x + cw / 2, y + 34, { size: 26, align: 'center', color: C.earth });
-      text(ctx, lv.name, x + cw / 2, y + 72, { size: 30, align: 'center', maxW: cw - 20 });
-      miniMap(ctx, lv, x + 16, y + 96, cw - 32, 150);
+      // every line inside the card with a margin: a long name drops to 26 and then to two lines
+      text(ctx, `Level ${i + 1}`, x + cw / 2, y + 30, { size: 26, align: 'center', color: C.earth });
+      const inner = cw - 40, nsz = measure(ctx, lv.name, 30) <= inner ? 30 : 26, nl = nameLines(lv.name, inner, nsz);
+      nl.forEach((ln, q) => text(ctx, ln, x + cw / 2, y + (nl.length > 1 ? 58 : 66) + q * 28, { size: nsz, align: 'center' }));
+      miniMap(ctx, lv, x + 16, y + 104, cw - 32, 142);
       ctx.save(); if (locked) ctx.globalAlpha = 0.45;
-      const fs = lv.folk; fs.forEach((f, k) => portrait(ctx, f, x + cw / 2 + (k - (fs.length - 1) / 2) * 96, y + 300, 44));
+      const fs = lv.folk; fs.forEach((f, k) => portrait(ctx, f, x + cw / 2 + (k - (fs.length - 1) / 2) * 96, y + 290, 44));
       ctx.restore();
-      text(ctx, 'New: ' + lv.folk.map(f => FOLK[f].name).join(' & '), x + cw / 2, y + 368, { size: 26, align: 'center', maxW: cw - 16, color: C.leaf });
-      if (inProg) { ctx.fillStyle = C.honey; rr(ctx, x + 30, y + 400, cw - 60, 44, 16); ctx.fill(); text(ctx, 'Continue', x + cw / 2, y + 423, { size: 26, align: 'center' }); }
-      else if (locked) { lockIcon(x + cw / 2, y + 420); }
+      const nw = nameLines('New: ' + lv.folk.map(f => FOLK[f].name).join(' & '), inner, 26);
+      nw.forEach((ln, q) => text(ctx, ln, x + cw / 2, y + (nw.length > 1 ? 358 : 368) + q * 28, { size: 26, align: 'center', color: C.leaf }));
+      const pillBtn = label => { ctx.fillStyle = C.honey; rr(ctx, x + 30, y + 404, cw - 60, 48, 18); ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 2.5; ctx.stroke(); text(ctx, label, x + cw / 2, y + 429, { size: 26, align: 'center' }); };
+      if (inProg) pillBtn('Continue');
+      else if (locked) { lockIcon(x + cw / 2, y + 424); }
+      else if (!g.save.done[i]) pillBtn('Play');
       else if (g.save.done[i]) {
         tickMark(ctx, x + cw / 2, y + 418, 40);
         if (g.save.best[i]) text(ctx, `Your best: ${g.save.best[i]} days`, x + cw / 2, y + 452, { size: 22, weight: 500, align: 'center', color: C.earth });
@@ -757,16 +777,19 @@ function drawLoad() {
 }
 function drawConfirmDelete() {
   g.btns = [];
-  const c = g.confirmDel;
-  modalFrame('Delete this save?', 150, 420);
-  wrap(ctx, c.label, 620, 28).forEach((ln, k) => text(ctx, ln, LW / 2, 270 + k * 36, { size: 28, weight: 500, align: 'center' }));
-  text(ctx, "It can't be brought back.", LW / 2, 360, { size: 26, weight: 500, align: 'center', color: C.earth });
-  textButton('delyes', 'Delete it', 400, 440, 312, 96, () => {
+  const c = g.confirmDel, ls = wrap(ctx, c.label, 620, 28);
+  // as tall as what it says: title, the save, the warning, the buttons, evenly spaced
+  const h = 302 + ls.length * 36, y = Math.round((LH - h) / 2) - 10;
+  modalFrame('Delete this save?', y, h);
+  ls.forEach((ln, k) => text(ctx, ln, LW / 2, y + 124 + k * 36, { size: 28, weight: 500, align: 'center' }));
+  const ny = y + 124 + ls.length * 36 + 8;
+  text(ctx, "It can't be brought back.", LW / 2, ny, { size: 26, weight: 500, align: 'center', color: C.earth });
+  textButton('delyes', 'Delete it', 400, ny + 44, 312, 96, () => {
     A.sfx('sfx-clear'); Save.saves.remove(c.id);
     if (g.slot === Number(c.id)) { g.slot = null; g.save = Save.fresh(); g.sim = null; }
     g.confirmDel = null; scrollLoad(0);
   });
-  textButton('delno', 'Keep it', 728, 440, 312, 96, () => { A.sfx('sfx-click'); g.confirmDel = null; }, { primary: true });
+  textButton('delno', 'Keep it', 728, ny + 44, 312, 96, () => { A.sfx('sfx-click'); g.confirmDel = null; }, { primary: true });
 }
 // A message over any screen (saving, the redrawn valleys).
 const NOTICE_T = 5;
@@ -791,15 +814,16 @@ function drawHowTo() {
   text(ctx, 'How to play', LW / 2, 60, { size: 56, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a', stroke: '#fff4d8', sw: 10 });
   const cards = [
     ['1. Build homes', 'Pick a home in the tool column and tap a tile. Tap again (or ✓) to build. Folk move in when they are fed and content.', (x, y) => { drawBuilding(ctx, 'burrow', x - 64, y - 70, { sx: 2, sy: 2 }); }],
-    ['2. Feed everyone', 'Farms, orchards, docks and mushrooms grow food. New folk only come while there is spare food: watch eaten / grown at the top.', (x, y) => { drawBuilding(ctx, 'farm', x - 104, y - 60, { sx: 1.6, sy: 1.6 }); resIcon(ctx, 'food', x + 60, y - 20, 64); }],
+    ['2. Feed everyone', 'Farms, orchards, docks and mushrooms grow food. New folk only come while there is spare food. The food pill at the top shows eaten / grown: the food your folk eat a day, then the food you grow.', (x, y) => { drawBuilding(ctx, 'farm', x - 104, y - 60, { sx: 1.6, sy: 1.6 }); resIcon(ctx, 'food', x + 60, y - 20, 64); }],
     ['3. Mind loves & grudges', `Each home scores what is within ${RANGE} tiles. Give folk what they love, keep grudges apart (an Inn halves them within ${INN_RANGE} tiles) and mix folk as neighbours. Tap a home to see what it would like.`, (x, y) => { thingIcon(ctx, 'orchard', x - 70, y - 30, 64, 'love'); thingIcon(ctx, 'smithy', x, y - 30, 64, 'hate'); roofsIcon(ctx, x + 72, y - 24, 64); }],
   ];
   cards.forEach(([title, body, art], i) => {
-    const x = 50 + i * 456, y = 110, w = 428, h = 480;
+    // the art a little higher, so the longest card keeps a proper margin under its last line
+    const x = 50 + i * 456, y = 104, w = 428, h = 492;
     panel(ctx, x, y, w, h, { r: 24 });
-    art(x + w / 2, y + 150);
-    text(ctx, title, x + w / 2, y + 232, { size: 34, align: 'center' });
-    wrap(ctx, body, w - 48, 26).forEach((ln, k) => text(ctx, ln, x + 24, y + 280 + k * 34, { size: 26, weight: 500 }));
+    art(x + w / 2, y + 140);
+    text(ctx, title, x + w / 2, y + 220, { size: 34, align: 'center' });
+    wrap(ctx, body, w - 48, 26).forEach((ln, k) => text(ctx, ln, x + 24, y + 266 + k * 32, { size: 26, weight: 500 }));
   });
   textButton('back', 'Back', 40, 612, 240, 96, () => { A.sfx('sfx-click'); if (g.howtoBack === 'pause') { g.screen = 'play'; g.modal = 'pause'; } else go(g.howtoBack || 'title'); });
 }
@@ -808,14 +832,18 @@ function drawIntro() {
   drawTitleBg(0.5);
   const i = g.introLevel, lv = LEVELS[i];
   const lines = wrap(ctx, lv.intro + (lv.hamlet ? ' A little hamlet is already here.' : ''), 940 - 100, 26);
-  // as tall as what it holds (a row per new folk), centred on the screen
-  const x = 270, w = 940, h = Math.min(660, 170 + lines.length * 32 + lv.folk.length * 128 + 148), y = Math.max(30, Math.round((LH - h) / 2) - 12);
+  // as tall as what it holds (a row per new folk), centred on the screen; top down: title, story,
+  // a row per folk, the goal, then Begin, with clear room above the scroll's bottom roller
+  const RH = 136, x = 270, w = 940;
+  const goal = balancedWrap('Goal: ' + goalSentence(lv), w - 120, 26);
+  const fy0 = 150 + lines.length * 32, goalY = fy0 + lv.folk.length * RH + 24, beginY = goalY + (goal.length - 1) * 30 + 32, h = beginY + 88 + 40;
+  const y = Math.max(12, Math.round((LH - h) / 2));
   panel(ctx, x, y, w, h, { r: 30, fill: C.parch });
   ctx.fillStyle = C.parchDark; rr(ctx, x - 20, y - 6, w + 40, 34, 16); ctx.fill(); rr(ctx, x - 20, y + h - 28, w + 40, 34, 16); ctx.fill();
-  text(ctx, `Level ${i + 1}`, LW / 2, y + 56, { size: 26, align: 'center', color: C.earth });
-  text(ctx, lv.name, LW / 2, y + 102, { size: 58, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
-  lines.forEach((ln, k) => text(ctx, ln, LW / 2, y + 150 + k * 32, { size: 26, weight: 500, align: 'center' }));
-  let fy = y + 170 + lines.length * 32;
+  text(ctx, `Level ${i + 1}`, LW / 2, y + 52, { size: 26, align: 'center', color: C.earth });
+  text(ctx, lv.name, LW / 2, y + 96, { size: 58, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
+  lines.forEach((ln, k) => text(ctx, ln, LW / 2, y + 140 + k * 32, { size: 26, weight: 500, align: 'center' }));
+  let fy = y + fy0;
   for (const f of lv.folk) {
     const cy = fy + 62;
     portrait(ctx, f, x + 92, cy, 44);
@@ -824,10 +852,10 @@ function drawIntro() {
     iconRow([...FOLK[f].loves, 'neighbours'], x + 210, cy, 96, 'love', 50);
     moodIcon(ctx, 'grumpy', x + 690, cy - 50, 22); text(ctx, "Can't stand", x + 710, cy - 50, { size: 24, color: C.red });
     iconRow(FOLK[f].hates, x + 710, cy, 92, 'hate', 50);
-    fy += 128;
+    fy += RH;
   }
-  text(ctx, 'Goal: ' + goalSentence(lv), LW / 2, y + h - 124, { size: 26, align: 'center', color: C.earth, maxW: w - 60 });
-  textButton('begin', 'Begin', LW / 2 - 160, y + h - 100, 320, 88, () => { A.sfx('sfx-click'); startLevel(i); }, { primary: true, size: 40 });
+  goal.forEach((ln, k) => text(ctx, ln, LW / 2, y + goalY + k * 30, { size: 26, align: 'center', color: C.earth }));
+  textButton('begin', 'Begin', LW / 2 - 160, y + beginY, 320, 88, () => { A.sfx('sfx-click'); startLevel(i); }, { primary: true, size: 40 });
   textButton('back', 'Back', 24, 612, 200, 96, () => { A.sfx('sfx-click'); go('levels'); });
 }
 function goalSentence(lv) {
@@ -844,6 +872,7 @@ function goalSentence(lv) {
 // ---------------- gameplay UI ----------------
 function drawPlay() {
   drawBg();
+  layoutCard();
   ctx.save();
   if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake);
   ctx.beginPath(); ctx.rect(MX, MY, VIEW.w, VIEW.h); ctx.clip();
@@ -865,7 +894,8 @@ function drawPlay() {
   drawBottom();
 }
 // + / − zoom buttons on the map's bottom-right corner
-const zoomButtonsShown = () => !(Cam.maxZ() === 0 || g.screen !== 'play' || (g.card && g.card.side === 'right'));
+// (hidden while a card on the right reaches down to them)
+const zoomButtonsShown = () => !(Cam.maxZ() === 0 || g.screen !== 'play' || (g.cardRect && g.cardRect.x > 0 && g.cardRect.y + g.cardRect.h > MY + VIEW.h - 214));
 function drawZoomButtons() {
   if (!zoomButtonsShown()) return;
   const x = MX + VIEW.w - 104, y1 = MY + VIEW.h - 104, y0 = y1 - 100;
@@ -920,18 +950,29 @@ function drawBanner() {
   if (!str) return;
   // An open card covers half the map: the banner moves into the other half (left of the zoom
   // buttons there), its text smaller or on two lines so it never reaches the card.
-  let x0 = MX + 6, x1 = MX + VIEW.w - 6;
-  if (g.card) { if (g.card.side === 'left') { x0 = 512 + 6; x1 = zoomButtonsShown() ? MX + VIEW.w - 112 : MX + VIEW.w - 6; } else x1 = 512 - 6; }
-  const pad = warn ? 60 : 90, room = x1 - x0;
+  // It never reaches the zoom buttons (it sits at their height), and with no card it stays centred.
+  const zx = zoomButtonsShown() ? MX + VIEW.w - 112 : MX + VIEW.w - 6;
+  let x0 = MX + 6, x1 = zx;
+  if (g.card) { if (cardSide() === 'left') x0 = cardRight() + 6; else x1 = Math.min(zx, cardLeft() - 6); }
+  else { const half = Math.min(512 - x0, zx - 512); x0 = 512 - half; x1 = 512 + half; }
+  const pad = warn ? 60 : 96, room = x1 - x0;
   let size = 32, lines = [str];
   while (size > 26 && measure(ctx, str, size) + pad > room) size -= 2;
-  if (measure(ctx, str, size) + pad > room) lines = wrap(ctx, str, room - pad, size, 600);
+  if (measure(ctx, str, size) + pad > room) lines = balancedWrap(str, room - pad, size);
   const lh = size + 8, h = lines.length === 1 ? 60 : 24 + lines.length * lh;
   const w = Math.min(room, Math.max(...lines.map(l => measure(ctx, l, size))) + pad), cx = (x0 + x1) / 2, x = cx - w / 2, y = MY + 530 - h;
   // room for the lantern on the left, so it never sits on the first letter
   panel(ctx, x, y, w, h, { fill: warn ? '#f2d0b8' : '#fff1c8', r: 30, lw: 3 });
-  if (!warn) lanternIcon(ctx, x + 28, y + h / 2, 40);
-  lines.forEach((ln, k) => text(ctx, ln, cx + (warn ? 0 : 22), y + h / 2 + 1 + (k - (lines.length - 1) / 2) * lh, { size, align: 'center' }));
+  if (!warn) lanternIcon(ctx, x + 34, y + h / 2, 46);
+  lines.forEach((ln, k) => text(ctx, ln, cx + (warn ? 0 : 24), y + h / 2 + 1 + (k - (lines.length - 1) / 2) * lh, { size, align: 'center' }));
+}
+// Wrap to as few lines as fit in w, then as even as they can be (no lone word on the last line).
+function balancedWrap(str, w, size, weight = 600) {
+  const lines = wrap(ctx, str, w, size, weight);
+  if (lines.length < 2) return lines;
+  let lo = 40, hi = w;
+  while (hi - lo > 2) { const mid = (lo + hi) / 2; if (wrap(ctx, str, mid, size, weight).length > lines.length) lo = mid; else hi = mid; }
+  return wrap(ctx, str, hi, size, weight);
 }
 function drawToast() {
   const tt = g.toast; if (!tt || g.t - tt.t > 1.8) return;
@@ -992,15 +1033,17 @@ function slot(kind, k, x, y, w, h) {
     // the sprite stands on y + 66; a tall one is scaled down so its art starts below the slot's top edge
     ctx.save(); if (!unlocked) ctx.globalAlpha = 0.35;
     rr(ctx, x + 4, y + 4, w - 8, h - 8, 14); ctx.clip();
-    const sc = Math.min(1, 58 / (88 - spriteHead(kind)));
-    drawBuilding(ctx, kind, x + w / 2 - 32, y + 2, { sx: sc, sy: sc });
+    // the full name, on two lines when it's long (the sprite a little smaller to make room)
+    const nm = nameLines(d.name, w - 16, 26), two = nm.length > 1;
+    const sc = Math.min(1, 58 / (88 - spriteHead(kind))) * (two ? 0.74 : 1);
+    drawBuilding(ctx, kind, x + w / 2 - 32, two ? y - 12 : y + 2, { sx: sc, sy: sc });
     ctx.restore();
-    text(ctx, SHORT[kind], x + w / 2, y + 88, { size: 26, align: 'center', maxW: w - 12 });
+    nm.forEach((ln, q) => text(ctx, ln, x + w / 2, (two ? y + 66 : y + 88) + q * 24, { size: 26, align: 'center', maxW: w - 12 }));
     if (unlocked) {
       const [cw, cs] = d.cost; let cx = x + w / 2 - (cs ? 44 : 22);
       resIcon(ctx, 'wood', cx, y + 116, 22); text(ctx, String(cw), cx + 14, y + 117, { size: 26, color: s.wood >= cw ? C.ink : C.red });
       if (cs) { cx += 56; resIcon(ctx, 'stone', cx, y + 116, 22); text(ctx, String(cs), cx + 14, y + 117, { size: 26, color: s.stone >= cs ? C.ink : C.red }); }
-    } else { lockIcon(x + w / 2, y + 48); text(ctx, 'Lv ' + (LEVELS.findIndex(l => l.tools.includes(kind)) + 1), x + w / 2, y + 117, { size: 26, align: 'center', color: C.earth }); }
+    } else { lockIcon(x + w / 2, two ? y + 30 : y + 48); text(ctx, 'Lv ' + (LEVELS.findIndex(l => l.tools.includes(kind)) + 1), x + w / 2, y + 117, { size: 26, align: 'center', color: C.earth }); }
     if (isNew) { ctx.fillStyle = C.lantern; rr(ctx, x + w - 58, y + 8, 50, 26, 10); ctx.fill(); text(ctx, 'NEW', x + w - 33, y + 22, { size: 18, align: 'center', color: '#fff' }); }
     if (unlocked && !afford) { ctx.fillStyle = 'rgba(120,90,50,0.12)'; rr(ctx, x + 4, y + 4, w - 8, h - 8, 14); ctx.fill(); }
   });
@@ -1196,14 +1239,46 @@ function followWish(w) {
   const z = Cam.isOverview() ? 1 : cam.z;
   Cam.animateTo(Cam.targetFor((w.tile.x + 0.5) * TS, (w.tile.y + 0.5) * TS, z));
 }
+// The card is as tall as what it holds (the goals list scrolls past the full 576), at the top of the
+// map half away from the tapped tile. Its height is measured with a dry run (drawn into an empty
+// clip, its buttons dropped) before the frame draws, so the zoom buttons and banner can keep clear.
+const cardSide = () => g.card ? g.card.side : null;
+const cardLeft = () => g.cardRect ? g.cardRect.x : 512;
+const cardRight = () => g.cardRect ? g.cardRect.x + g.cardRect.w : 512;
+function layoutCard() {
+  const c = g.card; g.cardRect = null; if (!c || g.screen !== 'play') return;
+  const x = c.side === 'left' ? 0 : 512, y = MY, w = CARD.w, bottom = y + CARD.h - 18;
+  const n = g.btns.length, sc = g.cardScroll;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 0, 0); ctx.clip();
+  let end; try { end = cardContent(c, x, y, w, bottom); } finally { ctx.restore(); g.btns.length = n; g.cardScroll = sc; }
+  if (end === null) { g.card = null; return; }
+  g.cardRect = { x, y, w, h: Math.min(CARD.h, Math.ceil(end - y + 22)) };
+  if (!c.nudged) { c.nudged = true; if (c.tile || c.id !== undefined) keepTileClear(c); }
+}
+// If the card would cover the tapped tile (or the sprite standing on it), pan so it shows beside the card.
+function keepTileClear(c) {
+  const s = g.sim, b = c.type === 'building' ? s.b.find(o => o.id === c.id) : null, t = b || c.tile; if (!t) return;
+  const r = g.cardRect, k = cam.k, m = 16;
+  const a = Cam.worldToScreen(t.x * TS, t.y * TS - TS * 0.4), z = Cam.worldToScreen((t.x + 1) * TS, (t.y + 1) * TS);
+  if (a.x >= r.x + r.w + m || z.x <= r.x - m || a.y >= r.y + r.h + m || z.y <= r.y) return; // already clear
+  let dx = 0;
+  if (r.x === 0) dx = r.x + r.w + m - a.x; else dx = r.x - m - z.x; // screen px the tile must move
+  const tgt = Cam.clampCam({ x: cam.x - dx / k, y: cam.y, z: cam.z, k }, k);
+  if (Math.abs(tgt.x - cam.x) > 0.5) Cam.animateTo(tgt);
+}
 function drawCard() {
   g.cardScroll = null;
-  const c = g.card; if (!c) return;
-  const s = g.sim, x = c.side === 'left' ? 0 : 512, y = 48, w = CARD.w, h = CARD.h, bottom = y + h - 18;
+  const c = g.card, r = g.cardRect; if (!c || !r) return;
+  const { x, y, w, h } = r, bottom = y + CARD.h - 18;
   panel(ctx, x + 4, y + 4, w - 8, h - 8, { r: 20, alpha: 0.97 });
   button('cardclose', x + w - 100, y + 6, 96, 96, () => { g.card = null; A.sfx('sfx-click'); }, (bx, by) => {
     ctx.strokeStyle = C.ink; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(bx + 34, by + 34); ctx.lineTo(bx + 62, by + 62); ctx.moveTo(bx + 62, by + 34); ctx.lineTo(bx + 34, by + 62); ctx.stroke();
   });
+  cardContent(c, x, y, w, bottom);
+}
+// Draws a card's contents; returns where they end (null when its building is gone).
+function cardContent(c, x, y, w, bottom) {
+  const s = g.sim;
   const L = x + CARD.pad, BW = w - 2 * CARD.pad;
   if (c.type === 'goals') {
     const gs = S.goals(s); if (c.first) gs.sort((a, b) => (b.id === c.first) - (a.id === c.first));
@@ -1212,9 +1287,9 @@ function drawCard() {
     // over it, with a scroll bar and a fade showing there is more.
     let items = gs.map(goal => ({ goal, lines: wrap(ctx, goalLine(goal, s.lv), BW - 64, 26) }));
     let need = items.reduce((a, it) => a + it.lines.length * 30, 0);
-    const scrolls = need + 6 * (items.length - 1) > room;
+    const scrolls = need + 14 * (items.length - 1) > room;
     if (scrolls) { items = gs.map(goal => ({ goal, lines: wrap(ctx, goalLine(goal, s.lv), BW - 84, 26) })); need = items.reduce((a, it) => a + it.lines.length * 30, 0); }
-    const gap = scrolls ? 14 : Math.max(6, Math.min(16, (room - need) / items.length));
+    const gap = 14;
     const total = need + gap * (items.length - 1) + 8, max = Math.max(0, total - room);
     c.scroll = Math.max(0, Math.min(max, c.scroll || 0));
     const clipTop = top - 18, clipBot = bottom + 10;
@@ -1237,22 +1312,26 @@ function drawCard() {
       const tx = x + w - 22, th = (clipBot - clipTop - 8) * room / total, ty = clipTop + 4 + (clipBot - clipTop - 8 - th) * (c.scroll / max);
       ctx.save(); ctx.fillStyle = 'rgba(74,52,38,0.15)'; rr(ctx, tx, clipTop + 4, 10, clipBot - clipTop - 8, 5); ctx.fill();
       ctx.fillStyle = 'rgba(74,52,38,0.6)'; rr(ctx, tx, ty, 10, th, 5); ctx.fill(); ctx.restore();
+      return bottom + 18;
     }
-    return;
+    return top + need + gap * (items.length - 1) - 6;
   }
   if (c.type === 'tile') {
     const { x: tx, y: ty } = c.tile, ch = s.lv.map[ty][tx], t = ch === 'L' ? 'shelf' : S.terr(s.lv, tx, ty), [name, body] = TERRAIN_CARD[t];
     let yy = cardHeader(x, y, (ix, iy, sz) => {
       if (t === 'grass') { const im = IMG['ter-grass']; if (im) ctx.drawImage(im, ix, iy, sz, sz); else { ctx.fillStyle = C.meadow; ctx.fillRect(ix, iy, sz, sz); } }
       else thingIcon(ctx, t === 'shelf' ? 'rock' : t, ix + sz / 2, iy + sz / 2, sz - 8);
-    }, name) + 10;
-    for (const ln of wrap(ctx, body, BW, 26)) { text(ctx, ln, L, yy, { size: 26, weight: 500 }); yy += 32; }
+    }, name) + 10, end = yy - 22;
+    for (const ln of wrap(ctx, body, BW, 26)) { text(ctx, ln, L, yy, { size: 26, weight: 500 }); end = yy + 16; yy += 32; }
     const fans = FOLK_ORDER.filter(f => FOLK[f].loves.includes(t === 'shelf' ? 'rock' : t) && s.lv.tools.includes(FOLK[f].home));
-    if (fans.length) { yy += 20; heart(ctx, L + 18, yy, 28); text(ctx, 'Loved by', L + 44, yy, { size: 26 }); fans.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 60, 30)); yy += 110; }
-    if (t !== 'water' && !S.inShire(s)[ty][tx]) text(ctx, 'Not in the shire yet: build a bridge to reach it.', L, Math.min(yy + 10, bottom - 10), { size: 26, weight: 500, color: C.red, maxW: BW });
-    return;
+    if (fans.length) { yy += 20; heart(ctx, L + 18, yy, 28); text(ctx, 'Loved by', L + 44, yy, { size: 26 }); fans.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 60, 30)); end = yy + 92; yy += 110; }
+    if (t !== 'water' && !S.inShire(s)[ty][tx]) {
+      const ls = wrap(ctx, 'Not in the shire yet: build a bridge to reach it.', BW, 26, 500); yy = end + 30;
+      ls.forEach((ln, k) => text(ctx, ln, L, yy + k * 32, { size: 26, weight: 500, color: C.red })); end = yy + (ls.length - 1) * 32 + 16;
+    }
+    return end;
   }
-  const b = s.b.find(o => o.id === c.id); if (!b) { g.card = null; return; }
+  const b = s.b.find(o => o.id === c.id); if (!b) return null;
   const d = B[b.kind];
   if (d.folk) {
     const lines = [], v = S.happiness(s, b, lines), m = S.mood(v);
@@ -1277,8 +1356,9 @@ function drawCard() {
     yy += Math.max(1, perCol) * 28 + 10;
     // Would like
     text(ctx, 'Would like', L, yy, { size: 28, color: C.leaf }); yy += 32;
+    let end = yy - 16;
     const maxW = Math.max(1, Math.floor((bottom - yy - (status ? 34 : 0)) / wishH));
-    if (!wl.length) { text(ctx, "Nothing more: they're as happy as can be", L + 4, yy + 4, { size: 26, weight: 500, color: C.grey, maxW: BW - 8 }); yy += wishH; }
+    if (!wl.length) { text(ctx, "Nothing more: they're as happy as can be", L + 4, yy + 4, { size: 26, weight: 500, color: C.grey, maxW: BW - 8 }); end = yy + 20; yy += wishH; }
     wl.slice(0, maxW).forEach((wsh, i) => {
       const by = yy + i * wishH - 18;
       button('wish' + i, L, by, BW, wishH - 4, () => followWish(wsh), () => {
@@ -1288,22 +1368,24 @@ function drawCard() {
         text(ctx, wishText(wsh), L + 46, by + (wishH - 4) / 2 + 1, { size: 26, weight: 500, maxW: BW - 64 - gw });
         text(ctx, gainStr, L + BW - 10, by + (wishH - 4) / 2 + 1, { size: 26, align: 'right', color: '#2f7a2a' });
       });
+      end = by + wishH - 4;
     });
     if (wl.length) yy += Math.min(wl.length, maxW) * wishH;
-    if (status) text(ctx, status[0], L, Math.min(bottom - 14, yy + 10), { size: 26, color: status[1] });
-  } else {
-    let yy = cardHeader(x, y, iconBuilding(b.kind), d.name);
-    const makes = [];
-    if (d.food) makes.push(`+${d.food} food`); if (d.wood) makes.push(`+${d.wood} wood`); if (d.stone) makes.push(`+${d.stone} stone`);
-    const role = ROLE()[b.kind];
-    if (makes.length) { text(ctx, makes.join(', ') + ' per day', L, yy, { size: 28 }); yy += 40; }
-    if (role) { for (const ln of wrap(ctx, role, BW, 26)) { text(ctx, ln, L, yy, { size: 26, weight: 500 }); yy += 32; } }
-    yy += 24;
-    const lov = FOLK_ORDER.filter(f => FOLK[f].loves.includes(b.kind)), hat = FOLK_ORDER.filter(f => FOLK[f].hates.includes(b.kind));
-    if (lov.length) { heart(ctx, L + 18, yy, 28); text(ctx, `Loved by (within ${RANGE} tiles)`, L + 44, yy, { size: 26, maxW: BW - 50 }); lov.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 58, 30)); yy += 116; }
-    if (hat.length) { moodIcon(ctx, 'grumpy', L + 18, yy, 28); text(ctx, "Can't stand it", L + 44, yy, { size: 26 }); hat.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 58, 30)); yy += 116; }
-    if (b.kind !== 'well') text(ctx, 'Use Clear to move it: full refund.', L, Math.max(yy, bottom - 14), { size: 26, weight: 500, color: C.earth, maxW: BW });
+    if (status) { const sy = Math.min(bottom - 14, end + 24); text(ctx, status[0], L, sy, { size: 26, color: status[1] }); end = sy + 14; }
+    return end;
   }
+  let yy = cardHeader(x, y, iconBuilding(b.kind), d.name), end = yy - 18;
+  const makes = [];
+  if (d.food) makes.push(`+${d.food} food`); if (d.wood) makes.push(`+${d.wood} wood`); if (d.stone) makes.push(`+${d.stone} stone`);
+  const role = ROLE()[b.kind];
+  if (makes.length) { text(ctx, makes.join(', ') + ' per day', L, yy, { size: 28 }); end = yy + 16; yy += 40; }
+  if (role) { for (const ln of wrap(ctx, role, BW, 26)) { text(ctx, ln, L, yy, { size: 26, weight: 500 }); end = yy + 16; yy += 32; } }
+  yy += 24;
+  const lov = FOLK_ORDER.filter(f => FOLK[f].loves.includes(b.kind)), hat = FOLK_ORDER.filter(f => FOLK[f].hates.includes(b.kind));
+  if (lov.length) { heart(ctx, L + 18, yy, 28); text(ctx, `Loved by (within ${RANGE} tiles)`, L + 44, yy, { size: 26, maxW: BW - 50 }); lov.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 58, 30)); end = yy + 90; yy += 116; }
+  if (hat.length) { moodIcon(ctx, 'grumpy', L + 18, yy, 28); text(ctx, "Can't stand it", L + 44, yy, { size: 26 }); hat.forEach((f, i) => portrait(ctx, f, L + 40 + i * 70, yy + 58, 30)); end = yy + 90; yy += 116; }
+  if (b.kind !== 'well') { const ny = end + 34; text(ctx, 'Use Clear to move it: full refund.', L, ny, { size: 26, weight: 500, color: C.earth, maxW: BW }); end = ny + 16; }
+  return end;
 }
 
 // ---------------- modals ----------------
@@ -1334,21 +1416,28 @@ function drawRestart() {
 }
 function drawFolkBook() {
   ctx.fillStyle = 'rgba(60,40,20,0.45)'; ctx.fillRect(0, 0, LW, LH);
-  panel(ctx, 40, 14, 1360, 692, { r: 28 });
-  text(ctx, 'Folk book', LW / 2, 56, { size: 44, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
-  text(ctx, `Likes, grudges and neighbours count within ${RANGE} tiles · an Inn halves grudges within ${INN_RANGE} · a Festival Green calms fear of the dragon`, LW / 2, 98, { size: 24, weight: 500, align: 'center', color: C.earth });
-  const known = FOLK_ORDER.filter(f => g.sim.lv.tools.includes(FOLK[f].home));
-  const rowH = Math.min(100, 580 / Math.max(1, known.length));
+  // the caption names only what this level has unlocked, wrapped inside the page; the page is as
+  // tall as its rows
+  const tools = g.sim.lv.tools, parts = [`Likes, grudges and neighbours count within ${RANGE} tiles`];
+  if (tools.includes('inn')) parts.push(`an Inn halves grudges within ${INN_RANGE}`);
+  if (tools.includes('green') && tools.includes('lair')) parts.push('a Festival Green calms fear of the dragon');
+  const cap = balancedWrap(parts.join(' · ') + '.', 1080, 24, 500);
+  const known = FOLK_ORDER.filter(f => tools.includes(FOLK[f].home));
+  const head = 78 + cap.length * 28 + 46, rowH = Math.min(104, (690 - head) / Math.max(1, known.length));
+  const h = Math.min(700, head + known.length * rowH + 6), y0 = Math.round((LH - h) / 2), isz = rowH >= 100 ? 46 : 40;
+  panel(ctx, 40, y0, 1360, h, { r: 28 });
+  text(ctx, 'Folk book', LW / 2, y0 + 42, { size: 44, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
+  cap.forEach((ln, k) => text(ctx, ln, LW / 2, y0 + 86 + k * 28, { size: 24, weight: 500, align: 'center', color: C.earth }));
   known.forEach((f, i) => {
-    const y = 160 + i * rowH;
+    const y = y0 + head + i * rowH;
     portrait(ctx, f, 104, y, Math.min(40, rowH * 0.42));
     text(ctx, FOLK[f].name, 160, y, { size: 26 });
     heart(ctx, 330, y - 10, 24);
-    iconRow([...FOLK[f].loves, 'neighbours'], 390, y - 10, 98, null, 46);
+    iconRow([...FOLK[f].loves, 'neighbours'], 390, y - 10, 98, null, isz, 19);
     moodIcon(ctx, 'grumpy', 900, y - 10, 24);
-    iconRow(FOLK[f].hates, 958, y - 10, 98, null, 46);
+    iconRow(FOLK[f].hates, 958, y - 10, 98, null, isz, 19);
   });
-  button('bookclose', 1296, 18, 96, 96, () => { g.modal = 'pause'; A.sfx('sfx-click'); }, (bx, by) => {
+  button('bookclose', 1296, y0 + 4, 96, 96, () => { g.modal = 'pause'; A.sfx('sfx-click'); }, (bx, by) => {
     ctx.strokeStyle = C.ink; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(bx + 34, by + 34); ctx.lineTo(bx + 62, by + 62); ctx.moveTo(bx + 62, by + 34); ctx.lineTo(bx + 34, by + 62); ctx.stroke();
   });
 }
@@ -1406,7 +1495,6 @@ function drawPartyOverlay() {
     if (Math.random() < 0.15) { FX.rocket(x, y - 40, x + (Math.random() - 0.5) * 200, y - 120 - Math.random() * 80, () => A.sfx('sfx-fw-burst', 0.7)); }
   }
   if (p.t > 4) text(ctx, 'Party time in ' + g.sim.lv.name + '!', 512, MY + 40, { size: 40, align: 'center', font: TITLE_FONT, weight: 400, color: '#fff4d8', stroke: '#4a3426', sw: 8 });
-  if (p.t > 6) text(ctx, 'tap to continue', 512, MY + 540, { size: 26, align: 'center', color: '#fff4d8', stroke: '#4a3426', sw: 6 });
 }
 
 function drawPartySide() {

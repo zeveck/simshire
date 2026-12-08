@@ -113,10 +113,24 @@ export function flameIcon(ctx, x, y, s) { // dragon warmth
   ctx.beginPath(); ctx.moveTo(0, -s * 0.4); ctx.bezierCurveTo(s * 0.35, -s * 0.05, s * 0.3, s * 0.35, 0, s * 0.38); ctx.bezierCurveTo(-s * 0.3, s * 0.35, -s * 0.35, -s * 0.05, 0, -s * 0.4);
   ctx.fillStyle = C.lantern; ctx.fill(); ctx.beginPath(); ctx.ellipse(0, s * 0.15, s * 0.12, s * 0.18, 0, 0, 7); ctx.fillStyle = '#ffd36b'; ctx.fill(); ctx.restore();
 }
+// A hanging lantern s tall, centred on (x, y): ring handle, dark cap, glowing glass with a flame, base.
 export function lanternIcon(ctx, x, y, s) {
-  ctx.save(); ctx.translate(x, y); ctx.fillStyle = C.lantern; ctx.strokeStyle = C.ink; ctx.lineWidth = 2;
-  rr(ctx, -s * 0.2, -s * 0.25, s * 0.4, s * 0.5, 6); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#ffe08a'; ctx.fillRect(-s * 0.1, -s * 0.15, s * 0.2, s * 0.3); ctx.restore();
+  ctx.save(); ctx.translate(x, y);
+  const gl = ctx.createRadialGradient(0, s * 0.04, s * 0.05, 0, s * 0.04, s * 0.5);
+  gl.addColorStop(0, 'rgba(255,214,110,0.7)'); gl.addColorStop(1, 'rgba(255,200,90,0)');
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, s * 0.04, s * 0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = C.ink; ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, s * 0.06);
+  ctx.beginPath(); ctx.arc(0, -s * 0.38, s * 0.1, Math.PI * 0.95, Math.PI * 2.05); ctx.stroke();           // handle
+  ctx.fillStyle = '#5a3e2b';
+  ctx.beginPath(); ctx.moveTo(-s * 0.12, -s * 0.36); ctx.lineTo(s * 0.12, -s * 0.36); ctx.lineTo(s * 0.24, -s * 0.24); ctx.lineTo(-s * 0.24, -s * 0.24); ctx.closePath(); ctx.fill(); // cap
+  const gg = ctx.createLinearGradient(0, -s * 0.24, 0, s * 0.26); gg.addColorStop(0, '#ffe9a8'); gg.addColorStop(1, '#f6b44c');
+  ctx.fillStyle = gg; rr(ctx, -s * 0.19, -s * 0.24, s * 0.38, s * 0.5, s * 0.08); ctx.fill();                // glass
+  ctx.lineWidth = Math.max(1.5, s * 0.045); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-s * 0.07, -s * 0.22); ctx.lineTo(-s * 0.07, s * 0.24); ctx.moveTo(s * 0.07, -s * 0.22); ctx.lineTo(s * 0.07, s * 0.24);
+  ctx.strokeStyle = 'rgba(90,62,43,0.45)'; ctx.stroke();                                                     // frame bars
+  ctx.fillStyle = C.lantern; ctx.beginPath(); ctx.moveTo(0, -s * 0.1); ctx.quadraticCurveTo(s * 0.09, s * 0.05, 0, s * 0.11); ctx.quadraticCurveTo(-s * 0.09, s * 0.05, 0, -s * 0.1); ctx.fill(); // flame
+  ctx.fillStyle = '#5a3e2b'; rr(ctx, -s * 0.22, s * 0.25, s * 0.44, s * 0.1, s * 0.03); ctx.fill();           // base
+  ctx.restore();
 }
 
 // Building sprite: 128x176 stored, drawn ts wide (ts*1.375 tall) bottom-centred on a tile of size ts at (tx, ty) top-left.
