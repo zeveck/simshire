@@ -30,12 +30,16 @@ function iconRow(list, x, y, step, badge, size = 52) {
 }
 
 const g = {
-  screen: 'loading', modal: null, save: Save.load(), sim: null, tab: 0, tool: null, hover: null, sel: null, cursor: null,
+  screen: 'loading', modal: null, save: Save.fresh(), slot: null, sim: null, tab: 0, tool: null, hover: null, sel: null, cursor: null,
   card: null, speed: 1, frozen: false, acc: 0, t: 0, walkers: new Map(), born: new Map(), prevMood: new Map(), prevMet: new Set(),
   toast: null, banner: null, outlines: false, gathering: null, party: null, preview: null, showNumbers: false, completeInfo: null, hintHidden: false,
   btns: [], down: null, introLevel: 0, wasHungry: false, scrollY: 0,
 };
-audio.musicMuted = g.save.musicMuted; audio.sfxMuted = g.save.sfxMuted;
+{ const st = Save.loadSettings(); audio.musicMuted = st.musicMuted; audio.sfxMuted = st.sfxMuted; }
+// The slot Continue would pick is the one the title's Levels screen shows.
+g.slot = Save.saves.last();
+if (g.slot !== null) g.save = Save.normalize(Save.saves.load(g.slot));
+const REDRAWN = 'The valleys were redrawn bigger, so the level you were on starts fresh. Your unlocked levels are kept.';
 
 // ---------------- "Report a bug" (gh-feedback, in vendor/) ----------------
 // Files a GitHub issue from the player's own account, with the game's details and a picture of the moment.
@@ -108,11 +112,20 @@ addEventListener('orientationchange', () => setTimeout(resize, 150));
 // ---------------- helpers ----------------
 const homeFolk = k => B[k] && B[k].folk;
 const lvl = () => g.sim.lv;
+// Autosave into the slot being played (a new slot the first time). Settings live in their own key.
 function persist() {
-  g.save.musicMuted = audio.musicMuted; g.save.sfxMuted = audio.sfxMuted;
-  if (g.sim && (g.screen === 'play') && !g.sim.complete) g.save.current = S.serialize(g.sim);
-  Save.store(g.save);
+  Save.storeSettings(audio);
+  if (g.sim && (g.screen === 'play') && !g.sim.complete) { g.save.current = S.serialize(g.sim); g.save.lastLevel = g.sim.level; }
+  return writeSlot();
 }
+function writeSlot() {
+  if (g.slot === null) g.slot = Save.saves.create();
+  const ok = Save.saves.save(g.slot, g.save, Save.summaryOf(g.save));
+  if (!ok && !g.saveFailShown) notice("Couldn't save: delete an old save in Load");
+  g.saveFailShown = !ok;
+  return ok;
+}
+function notice(str) { g.notice = { str, t: g.t }; }
 function toast(str, tile) { g.toast = { str, tile, t: g.t }; }
 function setMusicFor(screen) {
   if (screen === 'play') { A.playMusic(lvl().music); A.setAmbience(true); }
@@ -180,17 +193,17 @@ function levelComplete() {
   const sv = g.save;
   const prevBest = sv.best[i];
   sv.best[i] = prevBest ? Math.min(prevBest, s.day) : s.day;
-  sv.done[i] = true;
+  sv.done[i] = true; sv.lastLevel = i;
   sv.unlocked = Math.max(sv.unlocked, Math.min(5, i + 2));
   sv.current = null;
   const hs = S.homes(s).filter(h => h.res > 0);
   g.completeInfo = { level: i, day: s.day, pop: S.residents(s), harmony: Math.floor(S.harmony(s)), prevBest: prevBest || 0,
     folk: FOLK_ORDER.filter(f => hs.some(h => S.folkOf(h) === f)), t: g.t };
   g.tool = null; g.sel = null; g.card = null; g.preview = null;
-  Save.store(sv);
+  writeSlot();
   A.sfx('sfx-level');
   FX.confetti(512, 600, 60);
-  if (i === LEVELS.length - 1) { sv.won = true; Save.store(sv); startParty(); }
+  if (i === LEVELS.length - 1) { sv.won = true; writeSlot(); startParty(); }
   else { g.modal = 'complete'; A.duck(true); }
 }
 function startParty() {
@@ -320,8 +333,6 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 // ---------------- load list scrolling (Load screen) ----------------
-function inLoadList(x, y) { return false; }
-function scrollLoad(dy) {}
 function finishGathering() {}
 function updateGathering(dt) {}
 
@@ -391,12 +402,16 @@ function tryAction(t) {
 
 const KEYS_PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab', 'Enter', 'Escape']);
 // Keyboard focus for the title and pause menus: arrows or Tab move it, Enter or Space picks.
-const menuKeys = () => g.screen === 'title' || (g.screen === 'play' && g.modal === 'pause');
+const menuKeys = () => g.screen === 'title' || g.screen === 'load' || (g.screen === 'play' && g.modal === 'pause');
 function menuFocusMove(step) {
   const ids = g.btns.filter(b => !b.disabled).map(b => b.id);
   if (!ids.length) return;
   const i = ids.indexOf(g.kf);
   g.kf = ids[i < 0 ? (step > 0 ? 0 : ids.length - 1) : (i + step + ids.length) % ids.length];
+  if (g.screen === 'load' && /^(row|del)\d/.test(g.kf)) { // keep the focused row on screen
+    const idx = loadRows().findIndex(r => String(r.id) === g.kf.replace(/^(row|del)/, '')), top = idx * LIST.row;
+    if (top < (g.loadScroll || 0)) g.loadScroll = top; else if (top + LIST.row > (g.loadScroll || 0) + LIST.h) scrollLoad(top + LIST.row - LIST.h - (g.loadScroll || 0));
+  }
   A.sfx('sfx-click');
 }
 addEventListener('keydown', e => {
@@ -414,6 +429,7 @@ addEventListener('keydown', e => {
   }
   if (g.screen === 'title') { if (k === 'Enter' || k === ' ') playFromTitle(); return; }
   if (g.screen === 'levels') { if (k === 'Escape') { A.sfx('sfx-click'); go('title'); } return; }
+  if (g.screen === 'load') { if (k === 'Escape') { A.sfx('sfx-click'); if (g.confirmDel) g.confirmDel = null; else go('title'); } return; }
   if (g.screen === 'howto') { if (k === 'Escape') { A.sfx('sfx-click'); if (g.howtoBack === 'pause') { g.screen = 'play'; g.modal = 'pause'; } else go('title'); } return; }
   if (g.screen === 'intro') { if (k === 'Enter' || k === ' ') { A.sfx('sfx-click'); startLevel(g.introLevel); } if (k === 'Escape') go('levels'); return; }
   if (g.screen === 'party') {
@@ -455,7 +471,7 @@ addEventListener('keydown', e => {
 
 function toggleMute() {
   const m = !(audio.musicMuted && audio.sfxMuted);
-  audio.musicMuted = m; audio.sfxMuted = m; A.applyMute(); persist();
+  audio.musicMuted = m; audio.sfxMuted = m; A.applyMute(); Save.storeSettings(audio);
   if (!m) A.sfx('sfx-click');
 }
 function cycleSpeed() { g.speed = g.speed >= 3 ? 1 : g.speed + 1; A.sfx('sfx-click'); }
@@ -465,11 +481,43 @@ function nextLevel() {
   const i = g.completeInfo.level + 1; A.sfx('sfx-click');
   if (i < LEVELS.length) { g.introLevel = i; go('intro'); A.sfx('sfx-unlock'); } else go('levels');
 }
-function playFromTitle() {
+// Title: Continue (the latest save), Load, New Game.
+function playFromTitle() { if (Save.saves.last() !== null) continueGame(); else newGame(); }
+function continueGame() {
   A.sfx('sfx-click');
-  const c = g.save.current;
-  if (c) { try { startLevel(c.level, c); return; } catch (err) { g.save.current = null; } }
-  g.introLevel = Math.min(g.save.unlocked, LEVELS.length) - 1; go('intro');
+  const id = Save.saves.last();
+  if (id === null) { newGame(); return; }
+  if (openSlot(id)) resumeSlot();
+}
+function openSlot(id) {
+  const d = Save.saves.load(id);
+  if (!d) { notice("This save can't be read"); A.sfx('sfx-cant'); return false; }
+  g.slot = Number(id); g.save = Save.normalize(d); g.sim = null; return true;
+}
+// Open the level the slot was on (or the level select if none).
+function resumeSlot() {
+  const sv = g.save;
+  if (sv.redrawn) { sv.redrawn = false; writeSlot(); notice(REDRAWN); g.introLevel = sv.lastLevel; go('intro'); return; }
+  if (sv.current) {
+    const c = sv.current;
+    try { startLevel(c.level, c); return; } catch (err) {
+      sv.current = null; writeSlot();
+      if (err.oldMap && LEVELS[c.level]) { notice(REDRAWN); g.introLevel = c.level; go('intro'); return; }
+    }
+  }
+  go('levels');
+}
+function newGame() {
+  A.sfx('sfx-click');
+  g.slot = Save.saves.create(); g.save = Save.fresh(); g.sim = null;
+  writeSlot();
+  g.introLevel = 0; go('intro');
+}
+function saveAsNew() {
+  persist();
+  const id = Save.saves.create();
+  if (Save.saves.save(id, g.save, Save.summaryOf(g.save))) { g.slot = id; notice('Saved as a new game'); A.sfx('sfx-goal-tick'); }
+  else { notice("Couldn't save: delete an old save in Load"); A.sfx('sfx-cant'); }
 }
 
 addEventListener('visibilitychange', () => { if (document.hidden) { if (g.screen === 'play' && !g.frozen) openPause(); if (audio.ctx) audio.ctx.suspend(); } else if (audio.ctx) audio.ctx.resume(); });
@@ -547,19 +595,17 @@ function drawTitle() {
   ctx.save(); ctx.fillStyle = 'rgba(255,248,230,0.55)'; rr(ctx, 420, 40 + bob, 600, 190, 40); ctx.fill(); ctx.restore();
   text(ctx, 'Sim Shire', LW / 2, 120 + bob, { size: 120, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a', stroke: '#fff4d8', sw: 12 });
   text(ctx, 'a cozy village for every folk', LW / 2, 196 + bob, { size: 32, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 7 });
-  const has = !!g.save.current;
-  if (showReport) { // four buttons: a little closer together
-    textButton('play', has ? 'Continue' : 'Play', LW / 2 - 200, 268, 400, 96, playFromTitle, { primary: true, size: 42 });
-    textButton('levels', 'Levels', LW / 2 - 200, 376, 400, 88, () => { A.sfx('sfx-click'); go('levels'); });
-    textButton('howto', 'How to play', LW / 2 - 200, 476, 400, 88, () => { A.sfx('sfx-click'); g.howtoBack = 'title'; go('howto'); });
-    textButton('report', 'Report a bug', LW / 2 - 200, 576, 400, 88, () => { A.sfx('sfx-click'); openReport(); });
-  } else {
-    textButton('play', has ? 'Continue' : 'Play', LW / 2 - 200, 300, 400, 100, playFromTitle, { primary: true, size: 42 });
-    textButton('levels', 'Levels', LW / 2 - 200, 420, 400, 96, () => { A.sfx('sfx-click'); go('levels'); });
-    textButton('howto', 'How to play', LW / 2 - 200, 532, 400, 96, () => { A.sfx('sfx-click'); g.howtoBack = 'title'; go('howto'); });
-  }
+  const has = Save.saves.last() !== null, cx = LW / 2 - 200;
+  const go2 = (id, label, x, y, w, fn) => textButton(id, label, x, y, w, 88, () => { A.sfx('sfx-click'); fn(); }, { size: 34 });
+  if (has) textButton('play', 'Continue', cx, 262, 400, 96, continueGame, { primary: true, size: 42 });
+  else textButton('play', 'New Game', cx, 262, 400, 96, newGame, { primary: true, size: 42 });
+  if (has) { go2('load', 'Load', cx, 370, 194, openLoad); go2('newgame', 'New Game', cx + 206, 370, 194, () => { g.sfxSkip = true; newGame(); }); }
+  else go2('load', 'Load', cx, 370, 400, openLoad);
+  go2('levels', 'Levels', cx, 470, 194, () => go('levels'));
+  go2('howto', 'How to play', cx + 206, 470, 194, () => { g.howtoBack = 'title'; go('howto'); });
+  if (showReport) go2('report', 'Report a bug', cx, 570, 400, openReport);
   muteButton(LW - 116, 16, 100, 100);
-  if (!audio.ctx) text(ctx, 'Tap or press any key for sound', LW / 2, showReport ? 694 : 676, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
+  if (!audio.ctx) text(ctx, 'Tap or press any key for sound', LW / 2, showReport ? 694 : 600, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
 }
 
 function drawLevels() {
@@ -569,7 +615,11 @@ function drawLevels() {
   LEVELS.forEach((lv, i) => {
     const x = x0 + i * (cw + gap), y = 120, h = 470, locked = i + 1 > g.save.unlocked;
     const inProg = g.save.current && g.save.current.level === i;
-    button('lv' + i, x, y, cw, h, () => { if (locked) { A.sfx('sfx-cant'); return; } A.sfx('sfx-click'); if (inProg) { try { startLevel(i, g.save.current); return; } catch (err) { g.save.current = null; } } g.introLevel = i; go('intro'); }, () => {
+    button('lv' + i, x, y, cw, h, () => {
+      if (locked) { A.sfx('sfx-cant'); return; } A.sfx('sfx-click');
+      if (inProg) { try { startLevel(i, g.save.current); return; } catch (err) { g.save.current = null; writeSlot(); if (err.oldMap) notice(REDRAWN); } }
+      g.introLevel = i; go('intro');
+    }, () => {
       panel(ctx, x, y, cw, h, { fill: locked ? '#ddd0b4' : C.parch, r: 22 });
       text(ctx, `Level ${i + 1}`, x + cw / 2, y + 34, { size: 26, align: 'center', color: C.earth });
       text(ctx, lv.name, x + cw / 2, y + 72, { size: 30, align: 'center', maxW: cw - 20 });
@@ -587,6 +637,85 @@ function drawLevels() {
     });
   });
   textButton('back', 'Back', 40, 612, 240, 96, () => { A.sfx('sfx-click'); go('title'); });
+}
+// ---------------- Load screen: every saved game, newest first; Delete asks first ----------------
+const LIST = { x: 150, y: 112, w: 1140, h: 486, row: 104 };
+function inLoadList(x, y) { return g.screen === 'load' && !g.confirmDel && x >= LIST.x && x <= LIST.x + LIST.w && y >= LIST.y && y <= LIST.y + LIST.h; }
+function loadRows() { return Save.saves.list(); }
+function scrollLoad(dy) {
+  const max = Math.max(0, loadRows().length * LIST.row - LIST.h);
+  g.loadScroll = Math.max(0, Math.min(max, (g.loadScroll || 0) + dy));
+}
+function openLoad() { g.loadScroll = 0; g.confirmDel = null; go('load'); }
+function ago(t) {
+  const m = Math.floor((Date.now() - (t || 0)) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60); if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24); return d === 1 ? 'yesterday' : `${d} days ago`;
+}
+function slotLabel(r) {
+  const sm = r.summary || {}, lv = LEVELS[sm.level | 0] || LEVELS[0], when = ago(sm.t || r.savedAt);
+  if (sm.day === null || sm.day === undefined) return `${lv.name} · ${sm.won ? 'every valley done' : sm.done ? 'finished' : 'not started'} · ${when}`;
+  return `${lv.name} · day ${sm.day} · ${sm.folk} folk · ${when}`;
+}
+function drawLoad() {
+  drawTitleBg(0.6);
+  text(ctx, 'Saved games', LW / 2, 60, { size: 56, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a', stroke: '#fff4d8', sw: 10 });
+  const rows = loadRows(), sc = g.loadScroll || 0;
+  const newest = rows.find(r => !r.broken && !r.empty);
+  if (!rows.length) { panel(ctx, LIST.x, LIST.y, LIST.w, 110, { r: 20 }); text(ctx, 'No saved games yet. Start one with New Game.', LW / 2, LIST.y + 56, { size: 30, align: 'center', weight: 500 }); }
+  ctx.save(); ctx.beginPath(); ctx.rect(LIST.x - 10, LIST.y - 4, LIST.w + 20, LIST.h + 8); ctx.clip();
+  rows.forEach((r, i) => {
+    const y = LIST.y + i * LIST.row - sc, h = LIST.row - 12;
+    if (y + h < LIST.y || y > LIST.y + LIST.h) return;
+    const vy = Math.max(y, LIST.y), vh = Math.min(y + h, LIST.y + LIST.h) - vy; // the part on screen is what can be pressed
+    const delX = LIST.x + LIST.w - 190;
+    const rowFn = () => {
+      panel(ctx, LIST.x, y, LIST.w, h, { r: 20, fill: r.broken ? '#ecd6c6' : C.parch, shadow: false, lw: 3 });
+      if (r.broken) { text(ctx, "This save can't be read", LIST.x + 30, y + h / 2 + 2, { size: 30, color: C.red }); return; }
+      let tx = LIST.x + 30;
+      if (r === newest) { ctx.fillStyle = C.honey; rr(ctx, tx, y + h / 2 - 20, 104, 40, 16); ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 2; ctx.stroke(); text(ctx, 'Latest', tx + 52, y + h / 2 + 1, { size: 24, align: 'center' }); tx += 122; }
+      text(ctx, slotLabel(r), tx, y + h / 2 + 2, { size: 30, maxW: delX - tx - 20 });
+    };
+    if (r.broken) { ctx.save(); rowFn(); ctx.restore(); }
+    else button('row' + r.id, LIST.x, vy, delX - LIST.x - 10, vh, () => { A.sfx('sfx-click'); if (openSlot(r.id)) resumeSlot(); }, rowFn);
+    if (vh > 40) button('del' + r.id, delX, Math.max(vy, y + 10), 170, Math.min(h - 20, vh), () => { A.sfx('sfx-click'); g.confirmDel = { id: r.id, label: r.broken ? "This save can't be read" : slotLabel(r) }; }, (bx, by, bw) => {
+      panel(ctx, delX, y + 10, 170, h - 20, { r: 16, fill: '#f0c4b0', shadow: false, lw: 3 }); text(ctx, 'Delete', delX + 85, y + h / 2 + 1, { size: 28, align: 'center' });
+    });
+  });
+  ctx.restore();
+  const max = Math.max(0, rows.length * LIST.row - LIST.h);
+  if (max > 0) {
+    const arrow = (id, x, up) => iconBtn(id, x, 612, 110, 96, () => scrollLoad(up ? -LIST.row : LIST.row), (cx, cy) => {
+      ctx.fillStyle = (up ? sc > 0 : sc < max) ? C.ink : C.grey; ctx.beginPath(); ctx.moveTo(cx - 22, cy + (up ? 10 : -10)); ctx.lineTo(cx + 22, cy + (up ? 10 : -10)); ctx.lineTo(cx, cy + (up ? -14 : 14)); ctx.closePath(); ctx.fill(); });
+    arrow('lup', LW - 250, true); arrow('ldown', LW - 130, false);
+  }
+  textButton('back', 'Back', 40, 612, 240, 96, () => { A.sfx('sfx-click'); go('title'); });
+  if (rows.length > 4) text(ctx, `${rows.length} saved games`, LW / 2, 660, { size: 26, align: 'center', weight: 500, color: C.ink, stroke: '#fff4d8', sw: 6 });
+  if (g.confirmDel) drawConfirmDelete();
+}
+function drawConfirmDelete() {
+  g.btns = [];
+  const c = g.confirmDel;
+  modalFrame('Delete this save?', 150, 420);
+  wrap(ctx, c.label, 620, 28).forEach((ln, k) => text(ctx, ln, LW / 2, 270 + k * 36, { size: 28, weight: 500, align: 'center' }));
+  text(ctx, "It can't be brought back.", LW / 2, 360, { size: 26, weight: 500, align: 'center', color: C.earth });
+  textButton('delyes', 'Delete it', 400, 440, 312, 96, () => {
+    A.sfx('sfx-clear'); Save.saves.remove(c.id);
+    if (g.slot === Number(c.id)) { g.slot = null; g.save = Save.fresh(); g.sim = null; }
+    g.confirmDel = null; scrollLoad(0);
+  });
+  textButton('delno', 'Keep it', 728, 440, 312, 96, () => { A.sfx('sfx-click'); g.confirmDel = null; }, { primary: true });
+}
+// A message over any screen (saving, the redrawn valleys).
+const NOTICE_T = 5;
+function drawNotice() {
+  const n = g.notice; if (!n || g.t - n.t > NOTICE_T) return;
+  const a = Math.min(1, (NOTICE_T - (g.t - n.t)) * 2), lines = wrap(ctx, n.str, 760, 28, 600);
+  const w = Math.min(820, Math.max(...lines.map(l => measure(ctx, l, 28))) + 60), h = 24 + lines.length * 36, x = (g.screen === 'play' ? 512 : LW / 2) - w / 2, y = g.screen === 'play' ? MY + 100 : 8;
+  ctx.save(); ctx.globalAlpha = a; panel(ctx, x, y, w, h, { r: 20, fill: '#fff4dc', lw: 3 });
+  lines.forEach((ln, k) => text(ctx, ln, x + w / 2, y + 30 + k * 36, { size: 28, align: 'center' })); ctx.restore();
 }
 function lockIcon(x, y) {
   ctx.save(); ctx.strokeStyle = C.ink; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, y - 10, 12, Math.PI, 0); ctx.stroke();
@@ -951,16 +1080,17 @@ function modalFrame(title, y = 60, h = 600) {
 }
 function drawPause() {
   // with "Report a bug" the panel is taller and the rows a little closer
-  const top = showReport ? 30 : 60, y0 = showReport ? 136 : 170, dy = showReport ? 104 : 110;
-  modalFrame('Paused', top, showReport ? 660 : 600);
+  const top = 30, y0 = 130, dy = 104;
+  modalFrame('Paused', top, 660);
   textButton('resume', 'Resume', 400, y0, 640, 96, resume, { primary: true });
   textButton('book', 'Folk book', 400, y0 + dy, 312, 96, () => { A.sfx('sfx-click'); g.modal = 'folkbook'; });
   textButton('help', 'How to play', 728, y0 + dy, 312, 96, () => { A.sfx('sfx-click'); g.howtoBack = 'pause'; g.modal = null; g.screen = 'howto'; });
   textButton('restart', 'Restart level', 400, y0 + 2 * dy, 312, 96, () => { A.sfx('sfx-click'); g.modal = 'restart'; });
   textButton('tolevels', 'Levels', 728, y0 + 2 * dy, 312, 96, () => { A.sfx('sfx-click'); persist(); go('levels'); });
-  textButton('music', 'Music: ' + (audio.musicMuted ? 'off' : 'on'), 400, y0 + 3 * dy, 312, 96, () => { audio.musicMuted = !audio.musicMuted; A.applyMute(); persist(); A.sfx('sfx-click'); });
-  textButton('sound', 'Sound: ' + (audio.sfxMuted ? 'off' : 'on'), 728, y0 + 3 * dy, 312, 96, () => { audio.sfxMuted = !audio.sfxMuted; A.applyMute(); persist(); A.sfx('sfx-click'); });
-  if (showReport) textButton('report', 'Report a bug', 564, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); openReport(); });
+  textButton('music', 'Music: ' + (audio.musicMuted ? 'off' : 'on'), 400, y0 + 3 * dy, 312, 96, () => { audio.musicMuted = !audio.musicMuted; A.applyMute(); Save.storeSettings(audio); A.sfx('sfx-click'); });
+  textButton('sound', 'Sound: ' + (audio.sfxMuted ? 'off' : 'on'), 728, y0 + 3 * dy, 312, 96, () => { audio.sfxMuted = !audio.sfxMuted; A.applyMute(); Save.storeSettings(audio); A.sfx('sfx-click'); });
+  textButton('saveas', 'Save as new', showReport ? 400 : 564, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); saveAsNew(); });
+  if (showReport) textButton('report', 'Report a bug', 728, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); openReport(); });
 }
 function drawRestart() {
   modalFrame('Start over?');
@@ -1074,7 +1204,7 @@ function syncTitleLinks() {
 // ---------------- frame ----------------
 function render() {
   syncTitleLinks();
-  const scope = g.screen + ':' + g.modal;
+  const scope = g.screen + ':' + g.modal + ':' + !!g.confirmDel;
   if (scope !== g.kfScope) { g.kfScope = scope; g.kf = null; }
   g.btns = [];
   g.pxPerLogical = scale * dpr;
@@ -1084,6 +1214,7 @@ function render() {
   else if (g.screen === 'levels') drawLevels();
   else if (g.screen === 'howto') drawHowTo();
   else if (g.screen === 'intro') drawIntro();
+  else if (g.screen === 'load') drawLoad();
   else if (g.screen === 'play' || g.screen === 'party') {
     drawPlay();
     if (g.modal) g.btns = g.btns.filter(b => b.id === '__none');
@@ -1093,6 +1224,7 @@ function render() {
     else if (g.modal === 'complete') drawComplete();
     else if (g.modal === 'victory') drawVictory();
   }
+  drawNotice();
 }
 let last = 0;
 function frame(ts) {
@@ -1105,7 +1237,7 @@ function frame(ts) {
     render();
   } catch (err) {
     console.error(err);
-    if (!g.crashed) { g.crashed = true; g.save.current = null; Save.store(g.save); g.sim = null; g.modal = null; g.screen = 'title'; }
+    if (!g.crashed) { g.crashed = true; g.save.current = null; try { writeSlot(); } catch (e2) {} g.sim = null; g.modal = null; g.screen = 'title'; }
   }
 }
 
@@ -1120,7 +1252,8 @@ function stateObj() {
     homes: s ? S.homes(s).map(h => ({ id: h.id, kind: h.kind, x: h.x, y: h.y, residents: h.res, happiness: S.happiness(s, h) })) : [],
     buildings: s ? s.b.length : 0, levelComplete: !!(s && s.complete), gameWon: !!g.save.won, card: g.card ? g.card.type : null,
     mapSize: s ? { w: s.lv.w, h: s.lv.h } : null, cam: { x: +cam.x.toFixed(1), y: +cam.y.toFixed(1), z: cam.z },
-    toast: g.toast && g.t - g.toast.t < 1.8 ? g.toast.str : null, party: g.party ? { t: +g.party.t.toFixed(2), flying: g.party.flying, landed: g.party.landed } : null, unlocked: g.save.unlocked, done: g.save.done.slice(), best: g.save.best.slice(),
+    toast: g.toast && g.t - g.toast.t < 1.8 ? g.toast.str : null, party: g.party ? { t: +g.party.t.toFixed(2), flying: g.party.flying, landed: g.party.landed } : null, unlocked: g.save.unlocked, done: g.save.done.slice(), best: g.save.best.slice(), slot: g.slot,
+    notice: g.notice && g.t - g.notice.t < NOTICE_T ? g.notice.str : null, confirmDelete: g.confirmDel ? g.confirmDel.id : null,
   };
 }
 const css = (lx, ly) => ({ x: offX + lx * scale, y: offY + ly * scale });
