@@ -1,17 +1,20 @@
 // Sim Shire rules: pure functions, no DOM, no randomness. Implements
 // design/GAME_DESIGN.md "The rules (exact)" and matches .gamegen/refsim/sim.js.
-import { B, FOLK, TER, W, H, LEVELS, TERRAIN_NAME } from './data.js';
+import { B, FOLK, TER, LEVELS, TERRAIN_NAME, RANGE, INN_RANGE, MAP_V } from './data.js';
 
 export const LIKE = 10, DISLIKE = 12, INN_DISLIKE = 6, GREEN_AURA = 10, HUNGRY = -15, WARMTH = 5, NEIGHBOURS = 5, SETTLERS_MAX = 2;
+// After the first day-end with every goal met, hold them this many more day-ends and the folk gather.
+export const GATHER_DAYS = 3;
+export const gatherLeft = s => s.gather > 0 ? GATHER_DAYS + 1 - s.gather : null;
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 export const terr = (lv, x, y) => TER[lv.map[y][x]];
-const emptyGrid = () => Array.from({ length: H }, () => Array(W).fill(null));
+const emptyGrid = lv => Array.from({ length: lv.h }, () => Array(lv.w).fill(null));
 
 export function newState(levelIndex) {
   const lv = LEVELS[levelIndex];
-  const s = { level: levelIndex, lv, day: 0, wood: lv.start[0], stone: lv.start[1], b: [], nextId: 1, gather: 0, complete: false, grid: emptyGrid() };
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (lv.map[y][x] === 'W') {
+  const s = { level: levelIndex, lv, day: 0, wood: lv.start[0], stone: lv.start[1], b: [], nextId: 1, gather: 0, complete: false, grid: emptyGrid(lv) };
+  for (let y = 0; y < lv.h; y++) for (let x = 0; x < lv.w; x++) if (lv.map[y][x] === 'W') {
     const w = { id: 0, kind: 'well', x, y, res: 0, grumpy: 0 }; s.b.push(w); s.grid[y][x] = w;
   }
   for (const [kind, x, y, res] of lv.hamlet || []) {
@@ -21,15 +24,17 @@ export function newState(levelIndex) {
 }
 
 export function serialize(s) {
-  return { level: s.level, day: s.day, wood: s.wood, stone: s.stone, gather: s.gather, nextId: s.nextId,
+  return { mapV: MAP_V, w: s.lv.w, h: s.lv.h, level: s.level, day: s.day, wood: s.wood, stone: s.stone, gather: s.gather, nextId: s.nextId,
     buildings: s.b.map(b => ({ id: b.id, kind: b.kind, x: b.x, y: b.y, res: b.res, grumpy: b.grumpy })) };
 }
 export function deserialize(o) {
   const lv = LEVELS[o && o.level];
   if (!lv || !Array.isArray(o.buildings)) throw new Error('bad save');
-  const s = { level: o.level, lv, day: o.day, wood: o.wood, stone: o.stone, gather: o.gather || 0, nextId: o.nextId, complete: false, grid: emptyGrid(), b: [] };
+  // Saves from before the maps were redrawn (16x9) don't fit the new valleys.
+  if (o.mapV !== MAP_V || o.w !== lv.w || o.h !== lv.h) { const e = new Error('old map'); e.oldMap = true; throw e; }
+  const s = { level: o.level, lv, day: o.day | 0, wood: o.wood | 0, stone: o.stone | 0, gather: o.gather || 0, nextId: o.nextId, complete: false, grid: emptyGrid(lv), b: [] };
   for (const d of o.buildings) {
-    if (!B[d.kind] || d.x < 0 || d.y < 0 || d.x >= W || d.y >= H || s.grid[d.y][d.x]) throw new Error('bad save');
+    if (!d || !B[d.kind] || !Number.isInteger(d.x) || !Number.isInteger(d.y) || d.x < 0 || d.y < 0 || d.x >= lv.w || d.y >= lv.h || s.grid[d.y][d.x]) throw new Error('bad save');
     const b = { id: d.id, kind: d.kind, x: d.x, y: d.y, res: d.res | 0, grumpy: d.grumpy | 0 }; s.b.push(b); s.grid[b.y][b.x] = b;
   }
   s.b.sort((a, c) => a.id - c.id);
@@ -46,6 +51,7 @@ export function deserialize(o) {
 export const clone = s => deserialize(serialize(s));
 
 export function inShire(s) {
+  const W = s.lv.w, H = s.lv.h;
   const seen = Array.from({ length: H }, () => Array(W).fill(false));
   const well = s.b.find(b => b.kind === 'well'); const q = [[well.x, well.y]]; seen[well.y][well.x] = true;
   while (q.length) {
@@ -65,6 +71,7 @@ export function inShire(s) {
 export function canPlace(s, kind, x, y) {
   const d = B[kind]; if (!d || kind === 'well') return 'Unknown building';
   if (!s.lv.tools.includes(kind)) return 'Not unlocked yet';
+  const W = s.lv.w, H = s.lv.h;
   if (x < 0 || y < 0 || x >= W || y >= H) return 'Off the map';
   if (s.grid[y][x]) return 'Something is already here';
   const ch = s.lv.map[y][x], t = terr(s.lv, x, y);
@@ -112,7 +119,9 @@ export function clear(s, x, y) {
   s.wood += B[b.kind].cost[0]; s.stone += B[b.kind].cost[1]; return b;
 }
 
-export const inRange = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 2;
+export const dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+export const inRange = (a, b) => dist(a, b) <= RANGE;
+export const innReaches = (s, h) => s.b.some(o => o.kind === 'inn' && dist(o, h) <= INN_RANGE);
 export const folkOf = h => B[h.kind].folk;
 export const isHome = b => !!(B[b.kind] && B[b.kind].folk);
 export const homes = s => s.b.filter(isHome);
@@ -123,8 +132,8 @@ export const hungry = s => residents(s) > foodProd(s);
 
 function rangeInfo(s, h) {
   const kinds = new Set(), ters = new Set();
-  for (let y = h.y - 2; y <= h.y + 2; y++) for (let x = h.x - 2; x <= h.x + 2; x++) {
-    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+  for (let y = h.y - RANGE; y <= h.y + RANGE; y++) for (let x = h.x - RANGE; x <= h.x + RANGE; x++) {
+    if (x < 0 || y < 0 || x >= s.lv.w || y >= s.lv.h) continue;
     ters.add(terr(s.lv, x, y));
     const bb = s.grid[y][x]; if (bb && bb !== h) kinds.add(bb.kind);
   }
@@ -139,7 +148,7 @@ function rawHappy(s, h, lines) {
   let v = 50;
   if (hungry(s)) { v += HUNGRY; lines && lines.push({ v: HUNGRY, text: 'Hungry', k: 'hungry' }); }
   for (const k of f.loves) if (has(k)) { v += LIKE; lines && lines.push({ v: LIKE, text: label(k), k }); }
-  const inn = kinds.has('inn'), green = kinds.has('green');
+  const inn = innReaches(s, h), green = kinds.has('green');
   for (const k of f.hates) if (has(k)) {
     if (k === 'lair' && green) { lines && lines.push({ v: 0, text: 'Lair (Green)', k }); continue; }
     const d = inn ? -INN_DISLIKE : -DISLIKE; v += d;
@@ -221,7 +230,7 @@ export function tick(s) {
   ev.gatherBroke = !met && s.gather > 0;
   s.gather = met ? s.gather + 1 : 0;
   s.day++;
-  if (s.gather >= 3) { s.complete = true; ev.complete = true; }
+  if (s.gather > GATHER_DAYS) { s.complete = true; ev.complete = true; }
   return ev;
 }
 

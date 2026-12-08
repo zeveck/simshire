@@ -1,5 +1,5 @@
 // Sim Shire: screens, input, UI, game loop, saving and the play-test hook.
-import { B, FOLK, FOLK_ORDER, LEVELS, TABS, HINTS_L1, W, H } from './data.js';
+import { B, FOLK, FOLK_ORDER, LEVELS, TABS, HINTS_L1, RANGE, INN_RANGE, CLEAR_SLOT, tabOf } from './data.js';
 import * as S from './sim.js';
 import { IMG, loadImages } from './assets.js';
 import * as A from './audio.js';
@@ -7,8 +7,12 @@ import { audio } from './audio.js';
 import * as Save from './save.js';
 import * as FX from './fx.js';
 import { fx } from './fx.js';
-import { drawWorld, updateWalkers, miniMap, MX, MY, TS } from './render.js';
-import { C, FONT, TITLE_FONT, text, wrap, measure, rr, panel, heart, moodIcon, starShape, resIcon, folkIcon, roofsIcon,
+import { drawWorld, updateWalkers, miniMap, foot, outlinedHomes, chunkStats } from './render.js';
+import * as Cam from './camera.js';
+import { cam, TS, VIEW } from './camera.js';
+const MX = VIEW.x, MY = VIEW.y; // the map viewport's top-left (logical px)
+const tileWorld = (t, fy = 0.5) => ({ x: (t.x + 0.5) * TS, y: (t.y + fy) * TS });
+import { C, FONT, TITLE_FONT, text, wrap, measure, rr, panel, heart, moodIcon, tickMark, resIcon, folkIcon, roofsIcon,
   portrait, thingIcon, drawBuilding, lanternIcon } from './draw.js';
 
 const LW = 1440, LH = 720, DAY = 3;
@@ -28,8 +32,8 @@ function iconRow(list, x, y, step, badge, size = 52) {
 const g = {
   screen: 'loading', modal: null, save: Save.load(), sim: null, tab: 0, tool: null, hover: null, sel: null, cursor: null,
   card: null, speed: 1, frozen: false, acc: 0, t: 0, walkers: new Map(), born: new Map(), prevMood: new Map(), prevMet: new Set(),
-  toast: null, banner: null, highlightLow: 0, party: null, preview: null, showNumbers: false, completeInfo: null, hintHidden: false,
-  btns: [], down: null, starsShown: 0, introLevel: 0, wasHungry: false, scrollY: 0,
+  toast: null, banner: null, outlines: false, gathering: null, party: null, preview: null, showNumbers: false, completeInfo: null, hintHidden: false,
+  btns: [], down: null, introLevel: 0, wasHungry: false, scrollY: 0,
 };
 audio.musicMuted = g.save.musicMuted; audio.sfxMuted = g.save.sfxMuted;
 
@@ -126,8 +130,9 @@ function startLevel(i, fromSave = null) {
   g.sim = fromSave ? S.deserialize(fromSave) : S.newState(i);
   g.waiting = !fromSave || g.sim.day === 0;
   g.tab = 0; g.tool = null; g.sel = null; g.hover = null; g.card = null; g.acc = 0; g.speed = 1;
-  g.walkers = new Map(); g.born = new Map(); g.party = null; g.highlightLow = 0; g.banner = null; g.toast = null; g.hintHidden = false;
+  g.walkers = new Map(); g.born = new Map(); g.party = null; g.gathering = null; g.outlines = false; g.banner = null; g.toast = null; g.hintHidden = false;
   FX.clear();
+  startCamera();
   snapshotMoods(true);
   g.prevMet = new Set(S.goals(g.sim).filter(x => x.met).map(x => x.id));
   g.wasHungry = S.hungry(g.sim);
@@ -142,7 +147,7 @@ function snapshotMoods(silent) {
     if (silent || h.res === 0) continue;
     const before = g.prevMood.get(h.id);
     const rank = { grumpy: 0, content: 1, cheerful: 2, delighted: 3 };
-    if (before && rank[m] > rank[before] && rank[m] >= 2) { FX.hearts(MX + h.x * TS + 32, MY + h.y * TS - 10, m === 'delighted' ? 9 : 6); A.sfx('sfx-cheerful'); }
+    if (before && rank[m] > rank[before] && rank[m] >= 2) { FX.hearts(h.x * TS + TS / 2, h.y * TS - 15, m === 'delighted' ? 9 : 6); A.sfx('sfx-cheerful'); }
     if (before && m === 'grumpy' && before !== 'grumpy') A.sfx('sfx-grumpy');
   }
   g.prevMood = next;
@@ -161,8 +166,8 @@ function afterChange() {
 function doTick() {
   const s = g.sim;
   const ev = S.tick(s);
-  for (const h of ev.settlers) { FX.floater(MX + h.x * TS + 32, MY + h.y * TS + 6, '+1', C.leaf, 30); A.sfx('sfx-settler'); }
-  for (const h of ev.moveouts) { FX.floater(MX + h.x * TS + 32, MY + h.y * TS + 6, '−1', '#c0392b', 30); A.sfx('sfx-moveout'); }
+  for (const h of ev.settlers) { FX.floater(h.x * TS + TS / 2, h.y * TS + 9, '+1', C.leaf, 30); A.sfx('sfx-settler'); }
+  for (const h of ev.moveouts) { FX.floater(h.x * TS + TS / 2, h.y * TS + 9, '−1', '#c0392b', 30); A.sfx('sfx-moveout'); }
   if (ev.gatherStart) { g.banner = { str: 'The folk are gathering…', t: g.t }; A.sfx('sfx-gathering'); }
   if (ev.gatherBroke) g.banner = { str: 'Gathering paused', t: g.t, warn: true };
   if (ev.wood || ev.stone) g.resPop = g.t;
@@ -172,24 +177,26 @@ function doTick() {
 }
 function levelComplete() {
   const s = g.sim, i = s.level, lv = s.lv;
-  const stars = s.day <= lv.par ? 3 : s.day <= lv.par * 2 ? 2 : 1;
   const sv = g.save;
   const prevBest = sv.best[i];
   sv.best[i] = prevBest ? Math.min(prevBest, s.day) : s.day;
-  sv.stars[i] = Math.max(sv.stars[i] || 0, stars);
+  sv.done[i] = true;
   sv.unlocked = Math.max(sv.unlocked, Math.min(5, i + 2));
   sv.current = null;
-  g.completeInfo = { level: i, day: s.day, stars, best: sv.best[i], t: g.t };
+  const hs = S.homes(s).filter(h => h.res > 0);
+  g.completeInfo = { level: i, day: s.day, pop: S.residents(s), harmony: Math.floor(S.harmony(s)), prevBest: prevBest || 0,
+    folk: FOLK_ORDER.filter(f => hs.some(h => S.folkOf(h) === f)), t: g.t };
   g.tool = null; g.sel = null; g.card = null; g.preview = null;
   Save.store(sv);
   A.sfx('sfx-level');
   FX.confetti(512, 600, 60);
   if (i === LEVELS.length - 1) { sv.won = true; Save.store(sv); startParty(); }
-  else { g.modal = 'complete'; g.starsShown = 0; A.duck(true); }
+  else { g.modal = 'complete'; A.duck(true); }
 }
 function startParty() {
   const s = g.sim; const gr = s.b.find(b => b.kind === 'green') || s.b.find(b => b.kind === 'well');
-  g.party = { t: 0, gx: MX + gr.x * TS + 32, gy: MY + gr.y * TS + 40, nextRocket: 2, flying: false, landed: false };
+  g.party = { t: 0, gx: gr.x * TS + TS / 2, gy: gr.y * TS + TS * 0.62, nextRocket: 2, flying: false, landed: false };
+  Cam.animateTo(Cam.targetFor(g.party.gx, g.party.gy, Cam.maxZ()));
   g.screen = 'party'; setMusicFor('party'); A.sfx('sfx-cheer');
 }
 
@@ -212,38 +219,132 @@ function textButton(id, label, x, y, w, h, onTap, { primary = false, size = 32, 
 const hit = (x, y) => { for (let i = g.btns.length - 1; i >= 0; i--) { const b = g.btns[i]; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b; } return null; };
 
 // ---------------- input ----------------
+// A pointer map: every finger (or the mouse) is tracked on its own. A press that moves 8 CSS px
+// (mouse) or 12 (touch) becomes a pan and never builds; a second finger cancels the first's tap
+// and starts a pinch, and taps are ignored until all fingers lift.
 function toLogical(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; }
-const tileAt = (x, y) => (x >= MX && x < MX + W * TS && y >= MY && y < MY + H * TS) ? { x: Math.floor((x - MX) / TS), y: Math.floor((y - MY) / TS) } : null;
+const tileAt = (x, y) => Cam.screenToTile(x, y);
 const mapActive = () => (g.screen === 'play') && !g.modal && g.sim && !g.sim.complete;
+const viewActive = () => (g.screen === 'play' || g.screen === 'party') && !g.modal && g.sim;
+const ptrs = new Map();
+let pinch = null, tapsBlocked = false;
+const PAN_PX = { mouse: 8, touch: 12, pen: 12 };
+const panning = () => [...ptrs.values()].some(d => d.pan) || !!pinch;
 
 canvas.addEventListener('pointerdown', e => {
   if (reportOpen(e)) return;
   e.preventDefault(); canvas.focus(); g.cursor = null; g.lastPointer = e.pointerType;
   A.unlock(); if (!audio.track) setMusicFor(g.screen === 'loading' ? 'title' : g.screen);
   const p = toLogical(e);
-  const b = hit(p.x, p.y);
-  g.down = { x: p.x, y: p.y, btn: b && !b.disabled ? b.id : null, tile: b ? null : tileAt(p.x, p.y), type: e.pointerType, button: e.button };
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  if (e.pointerType !== 'mouse' && ptrs.size >= 1) {
+    // another finger: cancel every pending tap; two fingers on the map pinch
+    ptrs.set(e.pointerId, { x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, lx: p.x, ly: p.y, type: e.pointerType, cancelled: true });
+    for (const d of ptrs.values()) { d.cancelled = true; d.btn = null; }
+    tapsBlocked = true; g.down = null;
+    if (ptrs.size === 2 && viewActive()) { const [a, b] = [...ptrs.values()]; pinch = { d0: Math.hypot(a.cx - b.cx, a.cy - b.cy) || 1 }; }
+    return;
+  }
+  const b = hit(p.x, p.y);
+  const d = { x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, lx: p.x, ly: p.y, x: p.x, y: p.y, type: e.pointerType, button: e.button,
+    btn: b && !b.disabled ? b.id : null, tile: b ? null : tileAt(p.x, p.y),
+    onMap: !b && viewActive() && Cam.inView(p.x, p.y) && e.button === 0, scroll: g.screen === 'load' && e.button === 0 && inLoadList(p.x, p.y), pan: false };
+  ptrs.set(e.pointerId, d); g.down = d;
 });
 canvas.addEventListener('pointermove', e => {
   if (reportOpen(e)) return;
-  const p = toLogical(e);
-  if (e.pointerType === 'mouse') { g.hover = mapActive() && !hit(p.x, p.y) ? tileAt(p.x, p.y) : null; if (g.hover) g.cursor = null; }
+  const p = toLogical(e), d = ptrs.get(e.pointerId);
+  if (!d) { // a mouse moving with no button down: the hover preview
+    if (e.pointerType === 'mouse') { g.hover = mapActive() && !hit(p.x, p.y) ? tileAt(p.x, p.y) : null; if (g.hover) g.cursor = null; }
+    return;
+  }
+  d.cx = e.clientX; d.cy = e.clientY;
+  if (pinch) {
+    const [a, b] = [...ptrs.values()]; if (!a || !b) return;
+    const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy), r = dist / pinch.d0;
+    const mid = toLogical({ clientX: (a.cx + b.cx) / 2, clientY: (a.cy + b.cy) / 2 });
+    if (r >= 1.25) { zoomStep(-1, mid.x, mid.y); pinch.d0 = dist; }
+    else if (r <= 0.8) { zoomStep(1, mid.x, mid.y); pinch.d0 = dist; }
+    d.lx = p.x; d.ly = p.y; return;
+  }
+  if (d.cancelled) return;
+  if (!d.pan && (d.onMap || d.scroll) && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) >= (PAN_PX[d.type] || 8)) { d.pan = true; d.btn = null; }
+  if (d.pan) {
+    if (d.onMap) Cam.panBy(p.x - d.lx, p.y - d.ly);
+    else if (d.scroll) scrollLoad(d.ly - p.y);
+  } else if (e.pointerType === 'mouse') { g.hover = mapActive() && !hit(p.x, p.y) ? tileAt(p.x, p.y) : null; if (g.hover) g.cursor = null; }
+  d.lx = p.x; d.ly = p.y;
 });
-canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') g.hover = null; });
+canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptrs.size) g.hover = null; });
+function endPointer(e, cancel) {
+  const d = ptrs.get(e.pointerId); ptrs.delete(e.pointerId);
+  if (g.down === d) g.down = null;
+  if (!ptrs.size) { pinch = null; if (tapsBlocked) { tapsBlocked = false; return null; } }
+  else { if (ptrs.size < 2) pinch = null; return null; }
+  if (!d || d.cancelled || d.pan || cancel) return null;
+  return d;
+}
 canvas.addEventListener('pointerup', e => {
   if (reportOpen(e)) return;
   e.preventDefault();
-  const d = g.down; g.down = null; if (!d) return;
+  const d = endPointer(e, false); if (!d) return;
   const p = toLogical(e);
   if (d.button === 2) { cancelTool(); return; }
   if (d.btn) { const b = hit(p.x, p.y); if (b && b.id === d.btn && b.onTap) { b.onTap(); } return; }
   if (g.screen === 'title') { return; }
   if (g.screen === 'party' && g.party && g.party.t > 4) { g.party.t = Math.max(g.party.t, 17); return; }
+  if (g.gathering) { finishGathering(); return; }
   if (d.tile && mapActive()) { const t = tileAt(p.x, p.y); if (t && t.x === d.tile.x && t.y === d.tile.y) mapTap(t, d.type); }
 });
-canvas.addEventListener('pointercancel', () => { g.down = null; });
+canvas.addEventListener('pointercancel', e => { endPointer(e, true); });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
+// Wheel / trackpad: plain scroll pans (shift: sideways), ctrl+wheel (and trackpad pinch) zooms a step per notch.
+let wheelAcc = 0, wheelT = 0;
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (reportOpen(e)) return;
+  const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+  let dx = e.deltaX * unit, dy = e.deltaY * unit;
+  if (g.screen === 'load') { scrollLoad(dy / scale); return; }
+  if (!viewActive()) return;
+  const p = toLogical(e);
+  if (e.ctrlKey) {
+    const now = performance.now();
+    if (now - wheelT > 400) wheelAcc = 0;
+    wheelT = now; wheelAcc += dy;
+    if (Math.abs(wheelAcc) >= (unit > 1 ? 1 : 30)) { const dir = wheelAcc < 0 ? -1 : 1; wheelAcc = -dir * 1e9; zoomStep(dir, p.x, p.y); } // one step per gesture burst
+    return;
+  }
+  if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+  Cam.panBy(-dx / scale, -dy / scale);
+}, { passive: false });
+
+// ---------------- load list scrolling (Load screen) ----------------
+function inLoadList(x, y) { return false; }
+function scrollLoad(dy) {}
+function finishGathering() {}
+function updateGathering(dt) {}
+
+// ---------------- camera actions ----------------
+function zoomStep(dir, sx, sy) {
+  const z = cam.z + dir;
+  if (z < 0 || z > Cam.maxZ()) return false;
+  Cam.zoomTo(z, sx, sy); afterZoom(); A.sfx('sfx-click'); return true;
+}
+function afterZoom() {
+  if (Cam.isOverview()) g.sel = null;
+  if (g.cursor) g.cursor = nearestVisibleTile(g.cursor);
+}
+function nearestVisibleTile(t) {
+  const vt = Cam.visibleTiles(0); let x = t.x, y = t.y;
+  for (let i = 0; i < 3 && !Cam.fullyVisible(x, y); i++) { x = Math.max(vt.x0 + 1, Math.min(vt.x1 - 1, x)); y = Math.max(vt.y0 + 1, Math.min(vt.y1 - 1, y)); }
+  return { x: Math.max(0, Math.min(lvl().w - 1, x)), y: Math.max(0, Math.min(lvl().h - 1, y)) };
+}
+function startCamera() {
+  const s = g.sim, pts = s.b.filter(b => b.kind === 'well' || S.isHome(b));
+  const cx = pts.reduce((a, b) => a + b.x, 0) / pts.length, cy = pts.reduce((a, b) => a + b.y, 0) / pts.length;
+  Cam.setLevel(s.lv); Cam.set(0, 0, 0); Cam.centreOn((cx + 0.5) * TS, (cy + 0.5) * TS, 0);
+}
 
 function cancelTool() {
   if (g.card) { g.card = null; return; }
@@ -256,7 +357,11 @@ function selectTool(kind) {
   }
   g.tool = g.tool === kind ? null : kind; g.sel = null; g.card = null; A.sfx('sfx-click');
 }
+const sideFor = t => Cam.tileToScreen(t.x, t.y).x < MX + VIEW.w / 2 ? 'right' : 'left';
 function mapTap(t, type) {
+  if (Cam.isOverview()) { // overview is for finding your way: a tap zooms to mid there
+    g.card = null; Cam.centreOn((t.x + 0.5) * TS, (t.y + 0.5) * TS, 1); afterZoom(); A.sfx('sfx-click'); return;
+  }
   if (g.card) { g.card = null; if (!g.tool) return; }
   if (g.tool) {
     if (type === 'mouse') tryAction(t);
@@ -264,7 +369,7 @@ function mapTap(t, type) {
     else { g.sel = t; A.sfx('sfx-click'); const r = actionCheck(t); if (r) toast(r, t); }
   } else {
     const b = g.sim.grid[t.y][t.x];
-    if (b) { g.card = { type: 'building', id: b.id, side: t.x < 8 ? 'right' : 'left' }; A.sfx('sfx-click'); if (b.kind === 'lair') A.sfx('sfx-dragon'); }
+    if (b) { g.card = { type: 'building', id: b.id, side: sideFor(t) }; A.sfx('sfx-click'); if (b.kind === 'lair') A.sfx('sfx-dragon'); }
   }
 }
 function actionCheck(t) { return g.tool === 'clear' ? S.canClear(g.sim, t.x, t.y) : S.canPlace(g.sim, g.tool, t.x, t.y); }
@@ -273,11 +378,11 @@ function tryAction(t) {
   if (err) { toast(err, t); A.sfx('sfx-cant'); return false; }
   if (g.tool === 'clear') {
     const b = S.clear(s, t.x, t.y);
-    g.born.delete(b.id); A.sfx('sfx-clear'); FX.dust(MX + t.x * TS + 32, MY + t.y * TS + 48, 18);
-    const [cw, cs] = B[b.kind].cost; FX.floater(MX + t.x * TS + 32, MY + t.y * TS + 20, `+${cw} wood${cs ? ` +${cs} stone` : ''}`, C.earth, 26);
+    g.born.delete(b.id); A.sfx('sfx-clear'); FX.dust(t.x * TS + TS / 2, t.y * TS + TS * 0.75, 18);
+    const [cw, cs] = B[b.kind].cost; FX.floater(t.x * TS + TS / 2, t.y * TS + 30, `+${cw} wood${cs ? ` +${cs} stone` : ''}`, C.earth, 26);
   } else {
     const b = S.place(s, g.tool, t.x, t.y);
-    g.born.set(b.id, g.t); A.sfx('sfx-build'); FX.dust(MX + t.x * TS + 32, MY + t.y * TS + 56);
+    g.born.set(b.id, g.t); A.sfx('sfx-build'); FX.dust(t.x * TS + TS / 2, t.y * TS + TS * 0.87);
     if (b.kind === 'lair') A.sfx('sfx-dragon');
   }
   g.sel = null; g.waiting = false; afterChange();
@@ -329,16 +434,21 @@ addEventListener('keydown', e => {
   if (k === 'f') { cycleSpeed(); return; }
   if (k === 'q' || (k === 'Tab' && e.shiftKey)) { g.tab = (g.tab + 2) % 3; A.sfx('sfx-click'); return; }
   if (k === 'e' || k === 'Tab') { g.tab = (g.tab + 1) % 3; A.sfx('sfx-click'); return; }
-  if (k === '8' || k === 'x') { selectTool('clear'); return; }
-  if (/^[1-7]$/.test(k)) { const kind = TABS[g.tab].tools[+k - 1]; if (kind) selectTool(kind); return; }
+  if (k === String(CLEAR_SLOT) || k === 'x') { selectTool('clear'); return; }
+  if (/^[1-8]$/.test(k)) { const kind = TABS[g.tab].tools[+k - 1]; if (kind) selectTool(kind); return; }
+  if (k === 'z') { if (e.shiftKey) zoomStep(1); else { const z = cam.z - 1 < 0 ? Cam.maxZ() : cam.z - 1; if (Cam.zoomTo(z)) { afterZoom(); A.sfx('sfx-click'); } } return; }
   const dir = { ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1], ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0] }[k];
   if (dir) {
-    const c = g.cursor || g.hover || g.sel || { x: 7, y: 4 };
-    g.cursor = { x: Math.max(0, Math.min(W - 1, c.x + dir[0])), y: Math.max(0, Math.min(H - 1, c.y + dir[1])) };
+    const c = g.cursor || g.hover || g.sel || Cam.screenToTile(MX + VIEW.w / 2, MY + VIEW.h / 2) || { x: 0, y: 0 };
+    g.cursor = { x: Math.max(0, Math.min(lvl().w - 1, c.x + dir[0])), y: Math.max(0, Math.min(lvl().h - 1, c.y + dir[1])) };
+    Cam.follow(g.cursor.x, g.cursor.y);
     g.hover = null; return;
   }
   if (k === 'Enter' || k === ' ') {
     const t = g.cursor || g.hover || g.sel; if (!t) return;
+    if (g.gathering) { finishGathering(); return; }
+    if (Cam.isOverview()) { mapTap(t, 'key'); return; }
+    Cam.follow(t.x, t.y);
     if (g.tool) tryAction(t); else mapTap(t, 'mouse');
   }
 });
@@ -367,11 +477,12 @@ addEventListener('blur', () => { if (g.screen === 'play' && !g.frozen) openPause
 
 // ---------------- update ----------------
 function currentPreviewTile() {
-  if (!mapActive() || !g.tool) return null;
+  if (!mapActive() || !g.tool || Cam.isOverview() || g.gathering) return null;
   return g.cursor || (g.lastPointer === 'mouse' ? (g.hover || g.sel) : g.sel);
 }
 function update(dt) {
   g.t += dt;
+  Cam.update(dt);
   if (g.screen === 'play' && !g.modal && !g.frozen && g.sim && !g.sim.complete && !g.waiting) {
     g.acc += dt * g.speed;
     if (g.acc >= DAY) { g.acc -= DAY; doTick(); }
@@ -386,7 +497,7 @@ function update(dt) {
     }
   } else g.preview = null;
   if (g.sim && (g.screen === 'play' || g.screen === 'party')) updateWalkers(g, dt);
-  if (g.highlightLow > 0) g.highlightLow -= dt;
+  if (g.gathering) updateGathering(dt);
   if (g.party && g.screen === 'party') updateParty(dt);
   FX.update(dt);
   A.update();
@@ -397,10 +508,10 @@ function updateParty(dt) {
   if (p.flying) { p.flyT += dt; if (p.flyT > 7) { p.flying = false; p.landed = true; fx.shake = 6; A.sfx('sfx-dragon-land'); } }
   if (p.t > p.nextRocket && (p.t < 16 || g.modal === 'victory')) {
     p.nextRocket = p.t + (p.t < 16 ? 0.45 + Math.random() * 0.5 : 1.2 + Math.random());
-    const sx = p.gx + (Math.random() - 0.5) * 300, tx = 100 + Math.random() * 824, ty = MY + 40 + Math.random() * 220;
+    const sx = Cam.worldToScreen(p.gx, p.gy).x + (Math.random() - 0.5) * 300, tx = 100 + Math.random() * 824, ty = MY + 40 + Math.random() * 220;
     FX.rocket(Math.max(40, Math.min(980, sx)), MY + 560, tx, ty, () => A.sfx('sfx-fw-burst', 0.8, 0.9 + Math.random() * 0.25));
     A.sfx('sfx-fw-launch', 0.7, 0.9 + Math.random() * 0.2);
-    if (Math.random() < 0.3) FX.confetti(p.gx, p.gy, 20);
+    if (Math.random() < 0.3) { const gp = Cam.worldToScreen(p.gx, p.gy); FX.confetti(gp.x, gp.y, 20); }
   }
   if (p.t > 6 && !p.cheered) { p.cheered = true; A.sfx('sfx-cheer'); }
   if (p.t > 17 && !g.modal) { g.modal = 'victory'; A.sfx('sfx-level'); }
@@ -462,19 +573,20 @@ function drawLevels() {
       panel(ctx, x, y, cw, h, { fill: locked ? '#ddd0b4' : C.parch, r: 22 });
       text(ctx, `Level ${i + 1}`, x + cw / 2, y + 34, { size: 26, align: 'center', color: C.earth });
       text(ctx, lv.name, x + cw / 2, y + 72, { size: 30, align: 'center', maxW: cw - 20 });
-      miniMap(ctx, lv, x + 20, y + 100, 14);
+      miniMap(ctx, lv, x + 16, y + 96, cw - 32, 150);
       ctx.save(); if (locked) ctx.globalAlpha = 0.45;
       const fs = lv.folk; fs.forEach((f, k) => portrait(ctx, f, x + cw / 2 + (k - (fs.length - 1) / 2) * 96, y + 300, 44));
       ctx.restore();
       text(ctx, 'New: ' + lv.folk.map(f => FOLK[f].name).join(' & '), x + cw / 2, y + 368, { size: 26, align: 'center', maxW: cw - 16, color: C.leaf });
       if (inProg) { ctx.fillStyle = C.honey; rr(ctx, x + 30, y + 400, cw - 60, 44, 16); ctx.fill(); text(ctx, 'Continue', x + cw / 2, y + 423, { size: 26, align: 'center' }); }
       else if (locked) { lockIcon(x + cw / 2, y + 420); }
-      else for (let k = 0; k < 3; k++) starShape(ctx, x + cw / 2 + (k - 1) * 52, y + 424, 20, k < (g.save.stars[i] || 0) ? C.honey : '#e6dcc4');
+      else if (g.save.done[i]) {
+        tickMark(ctx, x + cw / 2, y + 418, 40);
+        if (g.save.best[i]) text(ctx, `Your best: ${g.save.best[i]} days`, x + cw / 2, y + 452, { size: 22, weight: 500, align: 'center', color: C.earth });
+      }
     });
   });
   textButton('back', 'Back', 40, 612, 240, 96, () => { A.sfx('sfx-click'); go('title'); });
-  const total = g.save.stars.reduce((a, b) => a + (b || 0), 0);
-  text(ctx, `★ ${total} / 15`, LW - 60, 660, { size: 32, align: 'right', color: C.ink, stroke: '#fff4d8', sw: 6 });
 }
 function lockIcon(x, y) {
   ctx.save(); ctx.strokeStyle = C.ink; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, y - 10, 12, Math.PI, 0); ctx.stroke();
@@ -540,13 +652,14 @@ function drawPlay() {
   drawBg();
   ctx.save();
   if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake);
-  ctx.beginPath(); ctx.rect(MX, MY, W * TS, H * TS); ctx.clip();
+  ctx.beginPath(); ctx.rect(MX, MY, VIEW.w, VIEW.h); ctx.clip();
   drawWorld(ctx, g, g.t);
   if (g.party) drawPartyOverlay();
   FX.draw(ctx);
   ctx.restore();
   // map frame
-  ctx.strokeStyle = C.ink; ctx.lineWidth = 3; ctx.strokeRect(MX + 1.5, MY + 1.5, W * TS - 3, H * TS - 3);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 3; ctx.strokeRect(MX + 1.5, MY + 1.5, VIEW.w - 3, VIEW.h - 3);
+  drawZoomButtons();
   drawHUD();
   if (g.screen === 'party') { drawPartySide(); return; }
   drawHint();
@@ -555,6 +668,18 @@ function drawPlay() {
   drawCard();
   drawSide();
   drawBottom();
+}
+// + / − zoom buttons on the map's bottom-right corner
+function drawZoomButtons() {
+  if (Cam.maxZ() === 0 || (g.card && g.card.side === 'right')) return;
+  const x = MX + VIEW.w - 104, y1 = MY + VIEW.h - 104, y0 = y1 - 100;
+  const zbtn = (id, y, on, dir) => button(id, x, y, 96, 96, () => { if (!zoomStep(dir)) A.sfx('sfx-cant'); }, (bx, by, w, h) => {
+    ctx.save(); ctx.globalAlpha = on ? 0.9 : 0.5; panel(ctx, bx + 4, by + 4, w - 8, h - 8, { r: 18, lw: 3, shadow: false }); ctx.restore();
+    ctx.strokeStyle = on ? C.ink : C.grey; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath();
+    ctx.moveTo(bx + 28, by + 48); ctx.lineTo(bx + 68, by + 48); if (dir < 0) { ctx.moveTo(bx + 48, by + 28); ctx.lineTo(bx + 48, by + 68); } ctx.stroke();
+  });
+  zbtn('zoomin', y0, cam.z > 0, -1);
+  zbtn('zoomout', y1, cam.z < Cam.maxZ(), 1);
 }
 function pill(x, y, w, drawIcon, str, color = C.ink, pop = 0) {
   ctx.save(); ctx.fillStyle = 'rgba(244,230,196,0.94)'; rr(ctx, x, y, w, 40, 20); ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
@@ -604,8 +729,12 @@ function drawToast() {
   const a = Math.min(1, (1.8 - (g.t - tt.t)) * 3);
   const w = Math.min(480, measure(ctx, tt.str, 26, 500) + 40);
   let x = 512 - w / 2, y = MY + 220;
-  if (tt.tile) { x = MX + tt.tile.x * TS + 32 - w / 2; y = tt.tile.y <= 1 ? MY + (tt.tile.y + 1) * TS + 8 : MY + tt.tile.y * TS - 66; }
-  x = Math.max(MX + 6, Math.min(MX + W * TS - w - 6, x));
+  if (tt.tile) {
+    const top = Cam.worldToScreen(tt.tile.x * TS + TS / 2, tt.tile.y * TS), bot = Cam.worldToScreen(0, (tt.tile.y + 1) * TS);
+    x = top.x - w / 2; y = top.y - 60 < MY + 6 ? bot.y + 8 : top.y - 60;
+  }
+  // always inside the viewport
+  x = Math.max(MX + 6, Math.min(MX + VIEW.w - w - 6, x)); y = Math.max(MY + 6, Math.min(MY + VIEW.h - 58, y));
   ctx.save(); ctx.globalAlpha = a; panel(ctx, x, y, w, 52, { r: 18, lw: 3, fill: '#fff4dc' });
   text(ctx, tt.str, x + w / 2, y + 27, { size: 26, weight: 500, align: 'center', maxW: w - 20 }); ctx.restore();
 }
@@ -629,16 +758,15 @@ function drawSide() {
   TABS.forEach((tb, i) => {
     button('tab' + i, tabX[i], 96, tabW[i], 96, () => { g.tab = i; A.sfx('sfx-click'); }, (x, y, w, h) => {
       ctx.fillStyle = g.tab === i ? C.parch : '#cbb486'; rr(ctx, x + 4, y + 4, w - 8, h - 4, 14); ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 3; ctx.stroke();
-      const icon = ['burrow', 'farm', 'inn'][i];
-      drawBuilding(ctx, icon, x + w / 2 - 22, y + 8, { sx: 0.7, sy: 0.7 });
-      text(ctx, ['Homes', 'Food', 'Gather'][i], x + w / 2, y + h - 18, { size: 26, align: 'center' });
+      drawBuilding(ctx, tb.icon, x + w / 2 - 22, y + 8, { sx: 0.7, sy: 0.7 });
+      text(ctx, tb.name, x + w / 2, y + h - 18, { size: 26, align: 'center' });
     });
   });
   // palette
   const tools = TABS[g.tab].tools;
   for (let k = 1; k <= 9; k++) {
     const x = X + 139 * ((k - 1) % 3), y = 192 + 136 * Math.floor((k - 1) / 3), w = 138, h = 136;
-    if (k === 8) { slotClear(x, y, w, h); continue; }
+    if (k === CLEAR_SLOT) { slotClear(x, y, w, h); continue; }
     const kind = tools[k - 1]; if (!kind) continue;
     slot(kind, k, x, y, w, h);
   }
@@ -665,7 +793,7 @@ function slot(kind, k, x, y, w, h) {
   });
 }
 function slotClear(x, y, w, h) {
-  button('slot8', x, y, w, h, () => selectTool('clear'), () => {
+  button('slot' + CLEAR_SLOT, x, y, w, h, () => selectTool('clear'), () => {
     ctx.fillStyle = g.tool === 'clear' ? C.honey : C.parch; rr(ctx, x + 4, y + 4, w - 8, h - 8, 14); ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = g.tool === 'clear' ? 5 : 2.5; ctx.stroke();
     // little spade
     ctx.save(); ctx.translate(x + w / 2, y + 48); ctx.rotate(-0.5);
@@ -709,7 +837,7 @@ function drawBottom() {
     const x = i * 128, y = Y;
     button('chip' + i, x, y, 128, 96, () => {
       A.sfx('sfx-click'); const hs = S.homes(g.sim); const ax = hs.length ? hs.reduce((a, h) => a + h.x, 0) / hs.length : 0; g.card = { type: 'goals', side: ax < 8 ? 'right' : 'left' }; g.tool = null;
-      g.card.first = goal.id; if (goal.id === 'harmony') g.highlightLow = 6;
+      g.card.first = goal.id; if (goal.id === 'harmony') g.outlines = true;
     }, () => {
       ctx.fillStyle = goal.met ? '#cfe8b4' : C.parch; rr(ctx, x + 4, y + 6, 120, 84, 14); ctx.fill(); ctx.strokeStyle = goal.met ? C.green : C.ink; ctx.lineWidth = goal.met ? 4 : 2.5; ctx.stroke();
       chipIcon(goal, x + 34, y + 36);
@@ -863,18 +991,15 @@ function drawFolkBook() {
 function drawComplete() {
   const ci = g.completeInfo, lv = LEVELS[ci.level];
   modalFrame(lv.name + '!');
-  text(ctx, 'Everyone is settled and happy.', LW / 2, 180, { size: 30, align: 'center', weight: 500 });
-  const el = g.t - ci.t;
-  for (let k = 0; k < 3; k++) {
-    const shown = el > 0.6 + k * 0.45 && k < ci.stars;
-    if (shown && g.starsShown <= k) { g.starsShown = k + 1; A.sfx('sfx-star', 1, 1 + k * 0.12); FX.hearts(LW / 2 + (k - 1) * 110, 270, 3); }
-    const sc = shown ? 1 + Math.max(0, 0.3 - (el - 0.6 - k * 0.45)) : 1;
-    starShape(ctx, LW / 2 + (k - 1) * 110, 270, 44 * sc, shown ? C.honey : '#e6dcc4');
-  }
-  text(ctx, `Finished on day ${ci.day}   ·   3 stars by day ${lv.par}   ·   best ${ci.best}`, LW / 2, 360, { size: 28, align: 'center' });
+  const line = `${lv.name} is thriving: ${ci.pop} folk, harmony ${ci.harmony}, in ${ci.day} days`;
+  wrap(ctx, line, 640, 30).forEach((ln, k) => text(ctx, ln, LW / 2, 172 + k * 38, { size: 30, align: 'center', weight: 500 }));
+  // the folk who live there
+  const n = ci.folk.length, step = Math.min(110, 600 / Math.max(1, n));
+  ci.folk.forEach((f, k) => portrait(ctx, f, LW / 2 + (k - (n - 1) / 2) * step, 290 + Math.sin(g.t * 3 + k) * 3, 42));
+  if (ci.prevBest) text(ctx, `Your best: ${Math.min(ci.prevBest, ci.day)} days`, LW / 2, 362, { size: 26, align: 'center', weight: 500, color: C.earth });
   const nxt = LEVELS[ci.level + 1];
   if (nxt) {
-    text(ctx, 'Next: ' + nxt.name + ' — new folk: ' + nxt.folk.map(f => FOLK[f].name).join(' & '), LW / 2, 420, { size: 28, align: 'center', color: C.leaf });
+    text(ctx, 'Next: ' + nxt.name + ', new folk: ' + nxt.folk.map(f => FOLK[f].name).join(' & '), LW / 2, 420, { size: 28, align: 'center', color: C.leaf, maxW: 680 });
     nxt.folk.forEach((f, k) => portrait(ctx, f, LW / 2 + (k - (nxt.folk.length - 1) / 2) * 110, 488, 40));
   }
   textButton('next', 'Next', 740, 556, 300, 96, nextLevel, { primary: true, size: 38 });
@@ -886,9 +1011,8 @@ function drawVictory() {
   text(ctx, 'Every folk, one happy shire!', LW / 2, 130, { size: 50, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a' });
   FOLK_ORDER.forEach((f, i) => portrait(ctx, f, LW / 2 + (i - 2.5) * 118, 260, 50));
   wrap(ctx, 'Halflings, dwarves, elves, trolls, goblins and a dragon, all living side by side, dancing under the fireworks. You did it, steward!', 720, 28).forEach((ln, k) => text(ctx, ln, LW / 2, 346 + k * 34, { size: 28, weight: 500, align: 'center' }));
-  const total = g.save.stars.reduce((a, b) => a + (b || 0), 0);
-  for (let lv = 0; lv < 5; lv++) for (let k = 0; k < 3; k++) starShape(ctx, LW / 2 + (lv - 2) * 130 + (k - 1) * 30, 478, 13, k < (g.save.stars[lv] || 0) ? C.honey : '#e6dcc4');
-  text(ctx, `${total} of 15 stars`, LW / 2, 520, { size: 28, align: 'center' });
+  const pop = g.sim ? S.residents(g.sim) : 0;
+  if (pop) text(ctx, `${pop} folk in ${g.sim.lv.name}, harmony ${Math.floor(S.harmony(g.sim))}`, LW / 2, 490, { size: 28, align: 'center' });
   textButton('vlevels', 'Levels', 380, 556, 320, 90, () => { A.sfx('sfx-click'); go('levels'); }, { primary: true });
   textButton('vtitle', 'Title', 740, 556, 320, 90, () => { A.sfx('sfx-click'); go('title'); });
 }
@@ -897,10 +1021,11 @@ function drawPartyOverlay() {
   const p = g.party;
   // dusk tint
   const dusk = Math.min(0.45, p.t / 4 * 0.45);
-  ctx.fillStyle = `rgba(30,25,70,${dusk})`; ctx.fillRect(MX, MY, W * TS, H * TS);
+  ctx.fillStyle = `rgba(30,25,70,${dusk})`; ctx.fillRect(MX, MY, VIEW.w, VIEW.h);
+  const gp = Cam.worldToScreen(p.gx, p.gy);
   // re-draw lanterns' glow above the tint
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2 + p.t * 0.3, x = p.gx + Math.cos(a) * 120, y = p.gy + Math.sin(a) * 60;
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2 + p.t * 0.3, x = gp.x + Math.cos(a) * 120, y = gp.y + Math.sin(a) * 60;
     const gl = ctx.createRadialGradient(x, y, 2, x, y, 30); gl.addColorStop(0, 'rgba(255,200,120,0.5)'); gl.addColorStop(1, 'rgba(255,180,90,0)'); ctx.fillStyle = gl; ctx.fillRect(x - 30, y - 30, 60, 60); }
   ctx.restore();
   // flying dragon
@@ -952,6 +1077,7 @@ function render() {
   const scope = g.screen + ':' + g.modal;
   if (scope !== g.kfScope) { g.kfScope = scope; g.kf = null; }
   g.btns = [];
+  g.pxPerLogical = scale * dpr;
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   if (g.screen === 'title') drawTitle();
@@ -993,7 +1119,8 @@ function stateObj() {
     goals: s ? S.goals(s).map(x => ({ id: x.id, met: x.met, value: x.value, target: x.target })) : [], gatherDays: s ? s.gather : 0,
     homes: s ? S.homes(s).map(h => ({ id: h.id, kind: h.kind, x: h.x, y: h.y, residents: h.res, happiness: S.happiness(s, h) })) : [],
     buildings: s ? s.b.length : 0, levelComplete: !!(s && s.complete), gameWon: !!g.save.won, card: g.card ? g.card.type : null,
-    toast: g.toast && g.t - g.toast.t < 1.8 ? g.toast.str : null, party: g.party ? { t: +g.party.t.toFixed(2), flying: g.party.flying, landed: g.party.landed } : null, unlocked: g.save.unlocked, stars: g.save.stars.slice(),
+    mapSize: s ? { w: s.lv.w, h: s.lv.h } : null, cam: { x: +cam.x.toFixed(1), y: +cam.y.toFixed(1), z: cam.z },
+    toast: g.toast && g.t - g.toast.t < 1.8 ? g.toast.str : null, party: g.party ? { t: +g.party.t.toFixed(2), flying: g.party.flying, landed: g.party.landed } : null, unlocked: g.save.unlocked, done: g.save.done.slice(), best: g.save.best.slice(),
   };
 }
 const css = (lx, ly) => ({ x: offX + lx * scale, y: offY + ly * scale });
@@ -1003,10 +1130,14 @@ window.__game = {
   goToLevel: n => { g.save.unlocked = Math.max(g.save.unlocked, n); startLevel(n - 1); return stateObj(); },
   freeze: on => { g.frozen = !!on; return g.frozen; },
   audioState: A.audioState,
-  tileToScreen: (x, y) => css(MX + x * TS + 32, MY + y * TS + 32),
+  tileToScreen: (x, y) => { const p = Cam.tileToScreen(x, y); return { ...css(p.x, p.y), visible: p.visible && !Cam.busy() }; },
   slotToScreen: (tab, slot) => css(1024 + 139 * ((slot - 1) % 3) + 69, 192 + 136 * Math.floor((slot - 1) / 3) + 68),
   tabToScreen: tab => css([1024, 1163, 1302][tab] + 69, 144),
-  toolSlot: kind => { if (kind === 'clear') return { tab: null, slot: 8 }; const t = TABS.findIndex(tb => tb.tools.includes(kind)); return { tab: t, slot: TABS[t].tools.indexOf(kind) + 1 }; },
+  toolSlot: kind => { if (kind === 'clear') return { tab: null, slot: CLEAR_SLOT }; const t = tabOf(kind); return { tab: t, slot: TABS[t].tools.indexOf(kind) + 1 }; },
+  camera: () => ({ x: +cam.x.toFixed(1), y: +cam.y.toFixed(1), z: cam.z, k: +cam.k.toFixed(4), levels: Cam.levels().length, busy: Cam.busy() }),
+  setCamera: (x, y, z) => { Cam.set(x, y, z); return window.__game.camera(); },
+  zoom: z => { Cam.zoomTo(z); afterZoom(); return window.__game.camera(); },
+  chunks: () => chunkStats(),
   buttonToScreen: id => { const b = g.btns.find(o => o.id === id); return b ? css(b.x + b.w / 2, b.y + b.h / 2) : null; },
   buttons: () => g.btns.map(b => b.id),
   setSpeed: n => { g.speed = Math.max(1, Math.min(20, n)); return g.speed; },

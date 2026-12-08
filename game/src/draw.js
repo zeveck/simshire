@@ -73,10 +73,9 @@ export function moodIcon(ctx, mood, x, y, s = 22) {
   else if (mood === 'content') smile(ctx, x, y, s);
   else cloud(ctx, x, y, s * 1.1);
 }
-export function starShape(ctx, x, y, r, fill, stroke = C.ink) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr2 = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr2, y + Math.sin(a) * rr2); }
-  ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = stroke; ctx.stroke();
+export function tickMark(ctx, x, y, s, color = C.green) { // a green tick (finished)
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = s * 0.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(x - s * 0.45, y); ctx.lineTo(x - s * 0.12, y + s * 0.32); ctx.lineTo(x + s * 0.48, y - s * 0.38); ctx.stroke(); ctx.restore();
 }
 
 // Simple code icons for resources (used if the generated ones are missing) and UI.
@@ -120,11 +119,11 @@ export function lanternIcon(ctx, x, y, s) {
   ctx.fillStyle = '#ffe08a'; ctx.fillRect(-s * 0.1, -s * 0.15, s * 0.2, s * 0.3); ctx.restore();
 }
 
-// Building sprite: 128x176 stored, drawn 64x88 bottom-centred on a tile at (tx, ty) top-left.
-export function drawBuilding(ctx, kind, tx, ty, { alpha = 1, sx = 1, sy = 1, tint = null } = {}) {
-  const im = IMG[SPRITE_OF[kind]];
+// Building sprite: 128x176 stored, drawn ts wide (ts*1.375 tall) bottom-centred on a tile of size ts at (tx, ty) top-left.
+export function drawBuilding(ctx, kind, tx, ty, { alpha = 1, sx = 1, sy = 1, tint = null, ts = 64 } = {}) {
+  const im = IMG[SPRITE_OF[kind]], u = ts / 64;
   ctx.save(); ctx.globalAlpha = alpha;
-  ctx.translate(tx + 32, ty + 64); ctx.scale(sx, sy);
+  ctx.translate(tx + 32 * u, ty + 64 * u); ctx.scale(sx * u, sy * u);
   if (im) ctx.drawImage(im, -32, -88, 64, 88);
   else fallbackBuilding(ctx, kind);
   if (tint) { ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = tint; ctx.fillRect(-32, -88, 64, 88); }

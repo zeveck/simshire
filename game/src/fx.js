@@ -1,16 +1,18 @@
 // Particles, floating numbers, fireworks. Visual only.
+// Dust, hearts and floaters live in world coordinates (they move with the map);
+// confetti, rockets and sparks are drawn in screen (logical) coordinates.
 import { text, heart, C } from './draw.js';
 
 export const fx = { parts: [], floaters: [], rockets: [], shake: 0 };
 
 export function dust(x, y, n = 14) {
   for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2, sp = 30 + Math.random() * 70;
-    fx.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.4 - 20, life: 0.6 + Math.random() * 0.4, t: 0, r: 4 + Math.random() * 5, color: 'rgba(210,190,150,', kind: 'dust' });
+    const a = Math.random() * Math.PI * 2, sp = 45 + Math.random() * 105;
+    fx.parts.push({ w: true, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.4 - 30, life: 0.6 + Math.random() * 0.4, t: 0, r: 6 + Math.random() * 7, color: 'rgba(210,190,150,', kind: 'dust' });
   }
 }
 export function hearts(x, y, n = 6) {
-  for (let i = 0; i < n; i++) fx.parts.push({ x: x + (Math.random() - 0.5) * 24, y, vx: (Math.random() - 0.5) * 40, vy: -50 - Math.random() * 50, life: 1.1, t: 0, r: 12 + Math.random() * 6, kind: 'heart' });
+  for (let i = 0; i < n; i++) fx.parts.push({ w: true, x: x + (Math.random() - 0.5) * 36, y, vx: (Math.random() - 0.5) * 60, vy: -75 - Math.random() * 75, life: 1.1, t: 0, r: 18 + Math.random() * 9, kind: 'heart' });
 }
 export function floater(x, y, str, color = C.green, size = 28) {
   fx.floaters.push({ x, y, str, color, size, t: 0, life: 1.4 });
@@ -56,18 +58,24 @@ export function update(dt) {
   fx.rockets = fx.rockets.filter(r => !r.done);
 }
 
-export function draw(ctx) {
+// space: 'world' (inside the map transform) or 'screen'.
+export function draw(ctx, space = 'screen') {
+  const world = space === 'world';
   for (const p of fx.parts) {
+    if (!!p.w !== world) continue;
     const a = 1 - p.t / p.life;
     if (p.kind === 'dust') { ctx.fillStyle = p.color + (0.6 * a).toFixed(3) + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 + p.t), 0, 7); ctx.fill(); }
     else if (p.kind === 'heart') { ctx.save(); ctx.globalAlpha = a; heart(ctx, p.x, p.y, p.r); ctx.restore(); }
     else if (p.kind === 'confetti') { ctx.save(); ctx.globalAlpha = Math.min(1, a * 2); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.color; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); ctx.restore(); }
     else { ctx.save(); ctx.globalAlpha = a; ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); ctx.restore(); }
   }
+}
+// Floaters sit at world points but are drawn at a fixed, readable size on screen.
+export function drawFloaters(ctx, toScreen) {
   for (const f of fx.floaters) {
-    const k = f.t / f.life;
+    const k = f.t / f.life, p = toScreen(f.x, f.y);
     ctx.save(); ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
-    text(ctx, f.str, f.x, f.y - 30 * k, { size: f.size, color: f.color, align: 'center', stroke: '#fff8e8', sw: 6 });
+    text(ctx, f.str, p.x, p.y - 30 * k, { size: f.size, color: f.color, align: 'center', stroke: '#fff8e8', sw: 6 });
     ctx.restore();
   }
 }

@@ -1,7 +1,11 @@
 // Sim Shire: buildings, folk and levels. Pure data, shared by the game and the
 // headless checker (design/solutions/verify.mjs).
 
-export const W = 16, H = 9;
+// Range: a home scores what stands within RANGE tiles (a 7x7 square, max(|dx|,|dy|) <= 3).
+// An Inn halves grudges of homes within INN_RANGE (11x11); it's liked only within RANGE.
+export const RANGE = 3, INN_RANGE = 5;
+// Map version, stored in every saved level: saves of older (16x9) maps are refused.
+export const MAP_V = 2;
 
 // cost: [wood, stone]; on: terrain it stands on; touch: terrain it must touch (4-neighbour)
 export const B = {
@@ -40,12 +44,14 @@ export const TERRAIN_NAME = { forest: 'Forest', water: 'Water', rock: 'Rock' };
 
 export const TER = { '.': 'grass', 'T': 'forest', '~': 'water', '^': 'rock', 'L': 'rock', 'W': 'grass' };
 
-// Tabs: slot order = key 1..7; slot 8 is always Clear.
+// Tabs: slot order = key 1..8; slot 9 is always Clear.
 export const TABS = [
-  { id: 'homes', name: 'Homes', tools: ['burrow', 'hall', 'tree', 'troll', 'warren', 'lair'] },
-  { id: 'food', name: 'Food & Goods', tools: ['farm', 'orchard', 'dock', 'mush', 'wood', 'mine', 'market'] },
-  { id: 'gather', name: 'Gathering', tools: ['garden', 'inn', 'smithy', 'glade', 'green', 'bridge'] },
+  { id: 'homes', name: 'Homes', icon: 'burrow', tools: ['burrow', 'hall', 'tree', 'troll', 'warren', 'lair'] },
+  { id: 'work', name: 'Work', icon: 'farm', tools: ['farm', 'orchard', 'dock', 'mush', 'wood', 'mine', 'market', 'smithy'] },
+  { id: 'places', name: 'Places', icon: 'inn', tools: ['garden', 'inn', 'glade', 'green', 'bridge'] },
 ];
+export const CLEAR_SLOT = 9;
+export const tabOf = kind => TABS.findIndex(t => t.tools.includes(kind));
 
 const T1 = ['burrow', 'farm', 'orchard', 'wood', 'garden'];
 const T2 = [...T1, 'bridge', 'hall', 'mine', 'smithy', 'inn'];
@@ -145,11 +151,13 @@ export const LEVELS = [
   },
 ];
 
+for (const lv of LEVELS) { lv.h = lv.map.length; lv.w = lv.map[0].length; }
+
 // Level 1 hint scroll (shown one at a time until done).
 export const HINTS_L1 = [
   { text: 'Pick the Burrow (Homes) and build it on the grass near the Old Well.', done: s => s.b.some(b => b.kind === 'burrow') },
-  { text: 'Folk need food to move in. Build a Farm (Food & Goods).', done: s => s.b.some(b => b.kind === 'farm') },
+  { text: 'Folk need food to move in. Build a Farm (Work tab).', done: s => s.b.some(b => b.kind === 'farm') },
   { text: 'You\'ll need wood. Put a Woodcutter by the trees, away from the Burrows.', done: s => s.b.some(b => b.kind === 'wood') },
-  { text: 'Halflings love Orchards and Gardens. Build them within 2 tiles of a Burrow.', done: s => s.b.some(b => b.kind === 'orchard') && s.b.some(b => b.kind === 'garden') },
+  { text: 'Halflings love Orchards and Gardens. Build them within 3 tiles of a Burrow.', done: s => s.b.some(b => b.kind === 'orchard') && s.b.some(b => b.kind === 'garden') },
   { text: 'Grow to 12 folk with harmony 65. Tap a home to see what it thinks.', done: () => false },
 ];
