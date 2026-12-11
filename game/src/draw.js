@@ -1,6 +1,7 @@
 // Shared drawing helpers: text, parchment panels, code-drawn icons, sprites, portraits.
 import { IMG, SPRITE_OF } from './assets.js';
 import { B, FOLK } from './data.js';
+import { hasButtons, lineWidth, drawLine } from './gamepad.js';
 
 export const C = {
   meadow: '#7DB45A', leaf: '#3F6E3A', honey: '#E8B64C', earth: '#8A5A3B', river: '#5B9BC8', lantern: '#F08A3C',
@@ -12,10 +13,19 @@ export const TITLE_FONT = '"IM Fell English SC", Georgia, serif';
 export function text(ctx, str, x, y, { size = 28, color = C.ink, align = 'left', base = 'middle', weight = 600, font = FONT, stroke = null, sw = 6, maxW } = {}) {
   ctx.font = `${weight} ${size}px ${font}`;
   ctx.textAlign = align; ctx.textBaseline = base;
+  if (hasButtons(str)) { // a line with controller buttons in it
+    const w = lineWidth(ctx, str, size);
+    ctx.textAlign = 'left';
+    drawLine(ctx, str, align === 'center' ? x - w / 2 : align === 'right' ? x - w : x, y, size, (s, sx) => {
+      if (stroke) { ctx.lineJoin = 'round'; ctx.strokeStyle = stroke; ctx.lineWidth = sw; ctx.strokeText(s, sx, y); }
+      ctx.fillStyle = color; ctx.fillText(s, sx, y);
+    });
+    return;
+  }
   if (stroke) { ctx.lineJoin = 'round'; ctx.strokeStyle = stroke; ctx.lineWidth = sw; ctx.strokeText(str, x, y, maxW); }
   ctx.fillStyle = color; ctx.fillText(str, x, y, maxW);
 }
-export function measure(ctx, str, size = 28, weight = 600, font = FONT) { ctx.font = `${weight} ${size}px ${font}`; return ctx.measureText(str).width; }
+export function measure(ctx, str, size = 28, weight = 600, font = FONT) { ctx.font = `${weight} ${size}px ${font}`; return hasButtons(str) ? lineWidth(ctx, str, size) : ctx.measureText(str).width; }
 
 // Word-wrap into lines no wider than w.
 export function wrap(ctx, str, w, size = 26, weight = 500) {
@@ -24,7 +34,7 @@ export function wrap(ctx, str, w, size = 26, weight = 500) {
     let line = '';
     for (const word of para.split(' ')) {
       const t = line ? line + ' ' + word : word;
-      if (ctx.measureText(t).width > w && line) { out.push(line); line = word; } else line = t;
+      if ((hasButtons(t) ? lineWidth(ctx, t, size) : ctx.measureText(t).width) > w && line) { out.push(line); line = word; } else line = t;
     }
     out.push(line);
   }

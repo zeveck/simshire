@@ -12,7 +12,8 @@ goblins and finally a dragon all settle down together, then gather on the
 Festival Green for a lantern-lit party with fireworks.
 
 **[▶ Play Sim Shire](https://simshire.synapticnoise.com)** in your browser. No
-install, works on desktop and on phones (held sideways).
+install, works on desktop and on phones (held sideways), with a mouse, touch, a
+keyboard or a controller.
 
 ![Title screen](media/screenshots/title.png)
 
@@ -69,6 +70,24 @@ everyone near it and calms their fear of the dragon.
   cost, so rearranging is free.
 - **Keyboard:** 1–8 pick a building, Q / E switch tabs, X (or 9) clears, Z / Shift+Z zoom, the arrow
   keys move a cursor, Space or Enter builds, Esc cancels.
+- **Controller:** plug in a PS5 controller (USB or Bluetooth) and press any
+  button; it works best in Chrome or Edge. Xbox, Switch Pro and others work
+  too, with their own button names on screen.
+
+  | | |
+  |---|---|
+  | Left stick, or d-pad a tile at a time | Move over the map |
+  | ✕ | Build what you've picked, or look at what's there |
+  | □ | Build menu (L1 / R1 switch its tabs) |
+  | L1 / R1 | Last or next building, without leaving the map |
+  | △ | The spade (Clear) |
+  | ○ | Put down, close or go back |
+  | Right stick | Move the map |
+  | L2 / R2 | Zoom out / in |
+  | R3 (click the right stick) | Goals |
+  | Create | Speed |
+  | Options | Pause |
+
 - **Pause:** P. **Speed:** F (1x, 2x, 3x). **Mute:** M.
 - Found a bug? Pause and pick "Report a bug", or press Ctrl+Shift+F (you'll
   need a GitHub account).

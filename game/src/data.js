@@ -185,9 +185,9 @@ for (const lv of LEVELS) { lv.h = lv.map.length; lv.w = lv.map[0].length; }
 
 // Level 1 hint scroll (shown one at a time until done).
 export const HINTS_L1 = [
-  { text: 'Pick the Burrow (Homes) and build it on the grass near the Old Well.', done: s => s.b.some(b => b.kind === 'burrow') },
+  { text: 'Pick the Burrow (Homes) and build it on the grass near the Old Well.', pad: b => `Press ${b.left} for the build menu, pick the Burrow, and press ${b.bottom} on the grass near the Old Well.`, done: s => s.b.some(b => b.kind === 'burrow') },
   { text: 'Folk need food to move in. Build a Farm (Work tab).', done: s => s.b.some(b => b.kind === 'farm') },
   { text: 'You\'ll need wood. Put a Woodcutter by the trees, away from the Burrows.', done: s => s.b.some(b => b.kind === 'wood') },
   { text: 'Halflings love Orchards and Gardens. Build them within 3 tiles of a Burrow.', done: s => s.b.some(b => b.kind === 'orchard') && s.b.some(b => b.kind === 'garden') },
-  { text: 'Grow to 14 folk with harmony 65. Tap a home to see what it thinks.', done: () => false },
+  { text: 'Grow to 14 folk with harmony 65. Tap a home to see what it thinks.', pad: b => `Grow to 14 folk with harmony 65. With nothing picked, press ${b.bottom} on a home to see what it thinks.`, done: () => false },
 ];

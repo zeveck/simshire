@@ -642,6 +642,27 @@ The tool stays selected after building, for placing several in a row. Keys
 pressed with Ctrl or Cmd held are never game keys (they're browser shortcuts,
 and Ctrl+Shift+F opens the bug report).
 
+Controller (PlayStation names; Xbox and Nintendo ones show on theirs):
+
+| Action | Controller |
+|---|---|
+| Move the tile cursor | Left stick glides it (a flick is one tile; it rests mid-tile); d-pad steps a tile. The map follows |
+| Build, or inspect with no tool | ✕ (bottom) |
+| Build menu: the highlight goes to the tool column | □ (left); stick or d-pad moves, L1 / R1 switch tabs, ✕ picks, ○ or □ goes back. Left from it reaches the goal chips, up the speed and mute buttons |
+| Last / next building, from the map | L1 / R1 (through all three tabs; after putting one down, picks it up again) |
+| Clear tool | △ (top) |
+| Cancel tool, close card, hide the outlines, go back | ○ (right) |
+| Pan | Right stick (the cursor keeps its place on screen) |
+| Zoom out / in | L2 / R2, about the cursor |
+| Goals card | R3, on the first goal still to meet |
+| Speed | Create |
+| Pause | Options |
+| Menus and cards | Stick or d-pad moves the highlight, ✕ presses, ○ goes back. A card with nothing to choose closes when the stick is pushed |
+
+A stick held while a screen or menu opens does nothing there until it is let
+go. A card that opens by itself takes no press for 0.6 s. Unplugged in a
+valley, the game pauses and says so.
+
 Touch (landscape):
 
 | Action | Touch |

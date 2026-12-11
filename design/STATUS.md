@@ -8,6 +8,7 @@
 
 - (2026-11-13, run for the owner) `/gamegen --feedback on --publish --no-confirm`
 - (2026-12-08) `/gamegen:gamegen --fix all --publish --no-confirm --out simshire` — #1 House popup has icon/title overlap; #2 Hard to tell what people want; #3 Map too tight; #4 Star ratings are meh; #5 Save/load; #6 More levels? (a question: left for the owner); #7 Heart goal "outlines" never go away; #8 "The people are gathering" is confusing; #9 "Food" is a weird category title; #10 "Inn" should have wider range (https://github.com/zeveck/simshire/issues)
+- (2026-12-11) `--gamepad` (the owner: "Do --gamepad everywhere")
 
 ## Settings
 
@@ -18,6 +19,7 @@
 - Review rounds: 2
 - Folder: /workspaces/gg-test2 (was empty)
 - Saves: many (from #5)
+- Gamepad: yes
 - Feedback: on ("Report a bug" on the title and pause menus; shortcut Ctrl+Shift+F; F alone is the speed key)
 
 ## Available
@@ -50,3 +52,10 @@
 - [x] Polish pass: no must-fix; 8 should + nice fixed in 7e05b87 (real lantern, cards sized to content, Inn label, intro layout, full names, overview outlines, banner wrap, folk book, level select Play pill, red-preview reason toast); README pictures retaken from the new game. Not re-run: first-load filmstrip, offline check.
 - [x] README updated (Work/Places, panning and zoom, Would like, saves, no stars, the fix request); pages.yml moved to the two-job template. Published; issues #1–#5 and #7–#10 closed by the push. #6 (a question) left for the owner.
 Budget for this change: $20 (no new art planned).
+
+## Change 2 (2026-12-11): `--gamepad`
+
+- [x] Design: the Controller table in GAME_DESIGN.md (a tile cursor on the left stick; the tool column as a build menu on square; L1/R1 step through the buildings)
+- [x] Build: game/src/gamepad.js (reading one, button shapes) and game/src/padplay.js (what each button does); small hooks in main.js, draw.js, data.js
+- [x] Play-test with the pretend controller, desktop 1280x720 and phone 852x393: every screen; levels 1 and 5 from their recorded solutions by controller, to the next valley and to the party; PlayStation, Xbox and Nintendo names; unplugged; switching to mouse, keys and touch. Without a controller, the same frames pixel for pixel as before (mouse and keyboard, and touch), except "or button" in the title's sound note.
+- [x] Published 2026-12-11.

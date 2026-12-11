@@ -10,6 +10,8 @@ import { fx } from './fx.js';
 import { drawWorld, updateWalkers, miniMap, foot, outlinedHomes, chunkStats } from './render.js';
 import * as Cam from './camera.js';
 import { cam, TS, VIEW } from './camera.js';
+import { pad, BTN } from './gamepad.js';
+import { startPad, padTick, drawPad, drawPadCursor, drawPadStrip, drawPadHelp, drawPadLost, stripTool } from './padplay.js';
 const MX = VIEW.x, MY = VIEW.y; // the map viewport's top-left (logical px)
 const tileWorld = (t, fy = 0.5) => ({ x: (t.x + 0.5) * TS, y: (t.y + fy) * TS });
 import { C, FONT, TITLE_FONT, text, wrap, measure, rr, panel, heart, moodIcon, tickMark, resIcon, folkIcon, roofsIcon,
@@ -80,7 +82,7 @@ if (fb) {
       build: window.desktop ? `desktop app (${window.desktop.platform})` : 'web',
       browser: navigator.userAgent,
       screen: `${innerWidth}x${innerHeight} @${devicePixelRatio}x`,
-      input: g.lastPointer || (isTouch ? 'touch' : 'keyboard/mouse'),
+      input: g.lastInput === 'gamepad' ? 'controller: ' + pad.id : g.lastPointer || (isTouch ? 'touch' : 'keyboard/mouse'),
       state: flat(JSON.stringify(st ? { screen: g.screen, modal: g.modal, level: st.level, day: st.day, pop: st.pop, harmony: st.harmony,
         food: st.food, wood: st.wood, stone: st.stone, speed: st.speed, tool: st.tool, buildings: st.buildings,
         goals: st.goals.map(x => x.id + (x.met ? ':met' : ':' + x.value + '/' + x.target)).join(',') } : { screen: g.screen, modal: g.modal })),
@@ -616,7 +618,7 @@ function update(dt) {
   // short rest for the mouse hover (so sweeping across the map doesn't flicker toasts)
   const tk = pt ? g.tool + ':' + pt.x + ',' + pt.y : null;
   if (tk !== g.pvTile) { g.pvTile = tk; g.pvTileT = g.t; g.pvToasted = false; }
-  if (pt && !g.pvToasted && g.preview && g.preview.res && !g.preview.res.ok && (pt !== g.hover || g.t - g.pvTileT >= 0.3)) {
+  if (pt && !g.pvToasted && g.preview && g.preview.res && !g.preview.res.ok && ((pt !== g.hover && !(pad.on && g.pvGlide)) || g.t - g.pvTileT >= 0.3)) {
     toast(g.preview.res.reason, pt); g.pvToasted = true;
   }
   if (g.sim && (g.screen === 'play' || g.screen === 'party')) updateWalkers(g, dt);
@@ -680,7 +682,7 @@ function drawTitle() {
   go2('howto', 'How to play', cx + 460 - half, 470, half, () => { g.howtoBack = 'title'; go('howto'); });
   if (showReport) go2('report', 'Report a bug', cx, 570, 460, openReport);
   muteButton(LW - 116, 16, 100, 100);
-  if (!audio.ctx) text(ctx, 'Tap or press any key for sound', LW / 2, showReport ? 694 : 600, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
+  if (!audio.ctx || (pad.on && audio.ctx.state !== 'running')) text(ctx, pad.on ? 'Press any key for sound' : 'Tap or press any key or button for sound', LW / 2, showReport ? 694 : 600, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
 }
 
 function drawLevels() {
@@ -813,9 +815,9 @@ function drawHowTo() {
   drawTitleBg(0.6);
   text(ctx, 'How to play', LW / 2, 60, { size: 56, align: 'center', font: TITLE_FONT, weight: 400, color: '#3b5a2a', stroke: '#fff4d8', sw: 10 });
   const cards = [
-    ['1. Build homes', 'Pick a home in the tool column and tap a tile. Tap again (or ✓) to build. Folk move in when they are fed and content.', (x, y) => { drawBuilding(ctx, 'burrow', x - 64, y - 70, { sx: 2, sy: 2 }); }],
+    ['1. Build homes', pad.on ? `Press ${BTN.left} for the build menu, pick a home, then press ${BTN.bottom} on a tile to build it. Folk move in when they are fed and content.` : 'Pick a home in the tool column and tap a tile. Tap again (or ✓) to build. Folk move in when they are fed and content.', (x, y) => { drawBuilding(ctx, 'burrow', x - 64, y - 70, { sx: 2, sy: 2 }); }],
     ['2. Feed everyone', 'Farms, orchards, docks and mushrooms grow food. New folk only come while there is spare food. The food pill at the top shows eaten / grown: the food your folk eat a day, then the food you grow.', (x, y) => { drawBuilding(ctx, 'farm', x - 104, y - 60, { sx: 1.6, sy: 1.6 }); resIcon(ctx, 'food', x + 60, y - 20, 64); }],
-    ['3. Mind loves & grudges', `Each home scores what is within ${RANGE} tiles. Give folk what they love, keep grudges apart (an Inn halves them within ${INN_RANGE} tiles) and mix folk as neighbours. Tap a home to see what it would like.`, (x, y) => { thingIcon(ctx, 'orchard', x - 70, y - 30, 64, 'love'); thingIcon(ctx, 'smithy', x, y - 30, 64, 'hate'); roofsIcon(ctx, x + 72, y - 24, 64); }],
+    ['3. Mind loves & grudges', `Each home scores what is within ${RANGE} tiles. Give folk what they love, keep grudges apart (an Inn halves them within ${INN_RANGE} tiles) and mix folk as neighbours. ${pad.on ? `With nothing picked, press ${BTN.bottom} on a home` : 'Tap a home'} to see what it would like.`, (x, y) => { thingIcon(ctx, 'orchard', x - 70, y - 30, 64, 'love'); thingIcon(ctx, 'smithy', x, y - 30, 64, 'hate'); roofsIcon(ctx, x + 72, y - 24, 64); }],
   ];
   cards.forEach(([title, body, art], i) => {
     // the art a little higher, so the longest card keeps a proper margin under its last line
@@ -825,6 +827,7 @@ function drawHowTo() {
     text(ctx, title, x + w / 2, y + 220, { size: 34, align: 'center' });
     wrap(ctx, body, w - 48, 26).forEach((ln, k) => text(ctx, ln, x + 24, y + 266 + k * 32, { size: 26, weight: 500 }));
   });
+  drawPadHelp(ctx);
   textButton('back', 'Back', 40, 612, 240, 96, () => { A.sfx('sfx-click'); if (g.howtoBack === 'pause') { g.screen = 'play'; g.modal = 'pause'; } else go(g.howtoBack || 'title'); });
 }
 
@@ -887,6 +890,7 @@ function drawPlay() {
   if (g.screen === 'party') { drawPartySide(); return; }
   drawHint();
   drawOutlinePill();
+  drawPadCursor(ctx);
   drawBanner();
   drawToast();
   drawCard();
@@ -933,7 +937,7 @@ function drawHint() {
   const idx = HINTS_L1.findIndex(h => !h.done(g.sim)); const h = HINTS_L1[idx === -1 ? HINTS_L1.length - 1 : idx];
   // with a card open it moves into the half of the map the card leaves free
   const half = g.card ? (g.card.side === 'left' ? 512 : 0) : null, w = half === null ? 600 : 480;
-  const lines = wrap(ctx, h.text, w - 40, 26);
+  const lines = wrap(ctx, pad.on && h.pad ? h.pad(BTN) : h.text, w - 40, 26);
   const x = half === null ? 236 : half + 16, y = MY + 8, hh = 24 + lines.length * 32;
   button('hint', x, y, w, hh, () => { g.hintHidden = true; }, () => {
     panel(ctx, x, y, w, hh, { alpha: 0.95, r: 16, lw: 3 });
@@ -1063,17 +1067,18 @@ function drawStrip() {
   // loves / grudges of the selected home tool's folk or the selected home
   const X = 1024, Y = 600;
   let folk = null;
-  if (g.tool && homeFolk(g.tool)) folk = homeFolk(g.tool);
+  const tool = stripTool(); // the tool picked (or highlighted, with a controller)
+  if (tool && homeFolk(tool)) folk = homeFolk(tool);
   else if (g.card && g.card.type === 'building') { const b = g.sim.b.find(o => o.id === g.card.id); if (b && homeFolk(b.kind)) folk = homeFolk(b.kind); }
   if (!folk) {
-    if (g.tool && g.tool !== 'clear') { // who loves / hates this building
-      const lov = FOLK_ORDER.filter(f => FOLK[f].loves.includes(g.tool) && g.sim.lv.tools.includes(FOLK[f].home));
-      const hat = FOLK_ORDER.filter(f => FOLK[f].hates.includes(g.tool) && g.sim.lv.tools.includes(FOLK[f].home));
+    if (tool && tool !== 'clear') { // who loves / hates this building
+      const lov = FOLK_ORDER.filter(f => FOLK[f].loves.includes(tool) && g.sim.lv.tools.includes(FOLK[f].home));
+      const hat = FOLK_ORDER.filter(f => FOLK[f].hates.includes(tool) && g.sim.lv.tools.includes(FOLK[f].home));
       if (!lov.length && !hat.length) return;
       heart(ctx, X + 26, Y + 30, 26); lov.forEach((f, i) => portrait(ctx, f, X + 74 + i * 56, Y + 30, 25));
       ctx.save(); ctx.translate(0, 0); ctx.restore();
       if (hat.length) { drawCloudSmall(X + 26, Y + 88); hat.forEach((f, i) => portrait(ctx, f, X + 74 + i * 56, Y + 88, 25)); }
-    }
+    } else if (!tool) drawPadStrip(ctx);
     return;
   }
   const f = FOLK[folk];
@@ -1150,7 +1155,7 @@ function frameHomes(list, freeHalf) {
 function drawOutlinePill() {
   if (!g.outlines || (g.card && g.card.type === 'goals') || g.gathering) return;
   const n = outlinedHomes(g, g.sim).length;
-  const a = n ? 'Unhappy homes outlined · tap' : 'No unhappy homes · tap', b = 'to hide';
+  const verb = pad.on ? 'press ' + BTN.right : 'tap', a = (n ? 'Unhappy homes outlined · ' : 'No unhappy homes · ') + verb, b = 'to hide';
   const wa = measure(ctx, a, 26), wb = measure(ctx, b, 26), w = wa + wb + 76, h = 48;
   const hintH = g.sim.level === 0 && !g.hintHidden ? (g.card ? 142 : 110) : 0;
   const cx = g.card ? (g.card.side === 'left' ? 768 : 256) : MX + VIEW.w / 2; // beside an open card, not under it
@@ -1183,7 +1188,7 @@ function goalLine(goal, lv) {
     case 'neighbours': return `Neighbours: ${goal.value} of ${goal.target} homes have a neighbour of another folk within ${RANGE} tiles.`;
     case 'harmony': {
       const below = S.homes(g.sim).filter(h => h.res > 0 && S.happiness(g.sim, h) < goal.target).length;
-      return `Harmony ${Math.floor(goal.value)} of ${goal.target}.` + (goal.met ? '' : ` ${below} home${below === 1 ? ' is' : 's are'} below ${goal.target}${g.outlines ? ' (outlined)' : ''}. Tap one to see what it would like: things they love, a neighbour of another folk, or an Inn within ${INN_RANGE} tiles of their grudges.`);
+      return `Harmony ${Math.floor(goal.value)} of ${goal.target}.` + (goal.met ? '' : ` ${below} home${below === 1 ? ' is' : 's are'} below ${goal.target}${g.outlines ? ' (outlined)' : ''}. ${pad.on ? `Press ${BTN.bottom} on one` : 'Tap one'} to see what it would like: things they love, a neighbour of another folk, or an Inn within ${INN_RANGE} tiles of their grudges.`);
     }
   }
   return '';
@@ -1557,12 +1562,15 @@ function render() {
     else if (g.modal === 'victory') drawVictory();
   }
   drawNotice();
+  drawPadLost(ctx);
+  drawPad(ctx);
 }
 let last = 0;
 function frame(ts) {
   const dt = Math.min(0.1, last ? (ts - last) / 1000 : 0.016); last = ts;
   requestAnimationFrame(frame);
   try {
+    padTick(ts, dt);
     // fixed-step update at 60 Hz
     g.stepAcc = (g.stepAcc || 0) + dt;
     while (g.stepAcc >= 1 / 60) { update(1 / 60); g.stepAcc -= 1 / 60; }
@@ -1586,6 +1594,7 @@ function stateObj() {
     mapSize: s ? { w: s.lv.w, h: s.lv.h } : null, cam: { x: +cam.x.toFixed(1), y: +cam.y.toFixed(1), z: cam.z },
     toast: g.toast && g.t - g.toast.t < 1.8 ? g.toast.str : null, party: g.party ? { t: +g.party.t.toFixed(2), flying: g.party.flying, landed: g.party.landed } : null, unlocked: g.save.unlocked, done: g.save.done.slice(), best: g.save.best.slice(), slot: g.slot,
     notice: g.notice && g.t - g.notice.t < NOTICE_T ? g.notice.str : null, confirmDelete: g.confirmDel ? g.confirmDel.id : null,
+    input: g.lastInput || null, pad: pad.connected ? pad.id : null, focus: g.pf || null, padMenu: !!g.padMenu, cursor: g.cursor,
     gathering: g.gathering ? { t: +g.gathering.t.toFixed(2), walkers: g.gathering.walkers } : null,
   };
 }
@@ -1617,6 +1626,13 @@ window.__game = {
   // Open the info card of the building (or empty tile) at x, y, as a tap would (play-test reading aid).
   inspect: (x, y) => { g.tool = null; const t = { x, y }; g.card = null; mapTap(t, 'mouse'); return g.card && g.card.type; },
 };
+
+// ---------------- controller (padplay.js) ----------------
+startPad({ g, report: fb, mapActive, mapTap, tryAction, cancelTool, selectTool, zoomStep, nearestVisibleTile, chipTap, cycleSpeed,
+  openPause, resume, finishGathering, scrollCard, loadRows,
+  wake() { A.unlock(); if (!audio.track) setMusicFor(g.screen); },
+  showLoadRow(i) { const top = i * LIST.row, sc = g.loadScroll || 0; if (top < sc) g.loadScroll = top; else if (top + LIST.row > sc + LIST.h) scrollLoad(top + LIST.row - LIST.h - sc); },
+});
 
 // ---------------- boot ----------------
 async function boot() {
