@@ -17,7 +17,7 @@
 - Scope: medium
 - Budget: $20
 - Review rounds: 2
-- Folder: /workspaces/gg-test2 (was empty)
+- Folder: gg-test2 (was empty)
 - Saves: many (from #5)
 - Gamepad: yes
 - Feedback: on ("Report a bug" on the title and pause menus; shortcut Ctrl+Shift+F; F alone is the speed key)
@@ -59,3 +59,9 @@ Budget for this change: $20 (no new art planned).
 - [x] Build: game/src/gamepad.js (reading one, button shapes) and game/src/padplay.js (what each button does); small hooks in main.js, draw.js, data.js
 - [x] Play-test with the pretend controller, desktop 1280x720 and phone 852x393: every screen; levels 1 and 5 from their recorded solutions by controller, to the next valley and to the party; PlayStation, Xbox and Nintendo names; unplugged; switching to mouse, keys and touch. Without a controller, the same frames pixel for pixel as before (mouse and keyboard, and touch), except "or button" in the title's sound note.
 - [x] Published 2026-12-11.
+
+## Fix (2026-12-12): issue #11, then publish
+
+- `/gamegen --fix #11 #12 --publish --no-confirm` (2026-12-12) — #11: Keyboard: with nothing picked, the map cursor is invisible (https://github.com/zeveck/simshire/issues/11); #12: The walkthrough (and likely the trailer) show the game from before the 2026-12-08 changes (https://github.com/zeveck/simshire/issues/12). #6 ("More levels?") left for now, as the owner asked.
+- [x] #11 the arrow-key cursor gets the controller's corner marks (padplay.js cornerMarks/drawKeyCursor) when no building is picked, and in the overview (which draws no preview); a valley starting clears it. Checked in play: valley 1 at 1280x720, arrows with nothing picked show the marks; picking the Burrow shows its preview instead; Escape brings the marks back; a mouse move clears them; valley 5's overview shows them and Enter zooms in on that tile. Fresh review: two findings (the overview), both fixed. Drawing only: no replays.
+- [ ] #12 walkthrough and trailer remade from the current game: not started (a full run; waiting on the owner).
