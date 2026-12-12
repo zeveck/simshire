@@ -20,6 +20,8 @@
 - Folder: gg-test2 (was empty)
 - Saves: many (from #5)
 - Gamepad: yes
+- Walkthrough: https://synapticnoise.com/plans/sim-shire/walkthrough/
+- Trailer: https://synapticnoise.com/plans/sim-shire/trailer/
 - Feedback: on ("Report a bug" on the title and pause menus; shortcut Ctrl+Shift+F; F alone is the speed key)
 
 ## Available
@@ -64,4 +66,4 @@ Budget for this change: $20 (no new art planned).
 
 - `/gamegen --fix #11 #12 --publish --no-confirm` (2026-12-12) — #11: Keyboard: with nothing picked, the map cursor is invisible (https://github.com/zeveck/simshire/issues/11); #12: The walkthrough (and likely the trailer) show the game from before the 2026-12-08 changes (https://github.com/zeveck/simshire/issues/12). #6 ("More levels?") left for now, as the owner asked.
 - [x] #11 the arrow-key cursor gets the controller's corner marks (padplay.js cornerMarks/drawKeyCursor) when no building is picked, and in the overview (which draws no preview); a valley starting clears it. Checked in play: valley 1 at 1280x720, arrows with nothing picked show the marks; picking the Burrow shows its preview instead; Escape brings the marks back; a mouse move clears them; valley 5's overview shows them and Enter zooms in on that tile. Fresh review: two findings (the overview), both fixed. Drawing only: no replays.
-- [ ] #12 walkthrough and trailer remade from the current game: not started (a full run; waiting on the owner).
+- [x] #12 walkthrough and trailer remade from the current game: a whole new run from New Game through all five valleys and the party at 1280x720, by mouse on the recorded routes (level-N-a; every valley matched its recorded day, folk and harmony; no console errors), with one mistake on purpose (a burrow by the woodcutter in Green Hollow: grumpy card, a wish, then the spade). Walkthrough: 7 chapters, 52 pictures (title with Load, bigger valleys with zoom and the overview, Would like, goals and heart outlines, pause menu, Folk book, Save as new and the Load list; no stars), checked at desktop and phone sizes. Trailer: 49 s from real play of valleys 1 to 3 and the first bridge of Fenmarsh Crossing, title theme under it, ending on the share picture; its page is built as before. Published to the gallery, old pictures removed: https://synapticnoise.com/plans/sim-shire/walkthrough/ and https://synapticnoise.com/plans/sim-shire/trailer/
