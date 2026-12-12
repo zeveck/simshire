@@ -292,14 +292,24 @@ export function padTick(ms, dt) {
 
 // ---------- drawing ----------
 // On the map: the cursor (corner marks, so it shows with nothing picked), and what's just been picked.
-export function drawPadCursor(ctx) {
-  if (!pad.on || !onMap() || g.padMenu) return;
-  const t = tile(), a = Cam.worldToScreen(t.x * TS, t.y * TS), s = TS * cam.k, i = s * 0.02 + 1, n = s * 0.3;
+// Corner marks round a tile: they show the tile with nothing picked (no preview to show it).
+function cornerMarks(ctx, t) {
+  const a = Cam.worldToScreen(t.x * TS, t.y * TS), s = TS * cam.k, i = s * 0.02 + 1, n = s * 0.3;
   const marks = () => { ctx.beginPath(); for (const [x, y, dx, dy] of [[a.x + i, a.y + i, 1, 1], [a.x + s - i, a.y + i, -1, 1], [a.x + i, a.y + s - i, 1, -1], [a.x + s - i, a.y + s - i, -1, -1]]) { ctx.moveTo(x + dx * n, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * n); } ctx.stroke(); };
   ctx.save(); ctx.lineCap = ctx.lineJoin = 'round';
   ctx.strokeStyle = C.ink; ctx.lineWidth = 11; marks();
   ctx.strokeStyle = C.honey; ctx.lineWidth = 6; marks();
   ctx.restore();
+  return { a, s };
+}
+// The keyboard's tile cursor: with a building picked its preview marks the tile, so only with none.
+export function drawKeyCursor(ctx) {
+  if (pad.on || !g.cursor || g.tool || !onMap() || Cam.isOverview()) return;
+  cornerMarks(ctx, g.cursor);
+}
+export function drawPadCursor(ctx) {
+  if (!pad.on || !onMap() || g.padMenu) return;
+  const { a, s } = cornerMarks(ctx, tile());
   if (tag && g.tool === tag.kind && g.t - tag.t < 1.4 && !Cam.isOverview()) {
     const name = B[tag.kind].name, w = measure(ctx, name, 28) + 36, hh = 46;
     const x = Math.max(VIEW.x + 6, Math.min(VIEW.x + VIEW.w - w - 6, a.x + s / 2 - w / 2)), y = a.y + s + 10 + hh > VIEW.y + VIEW.h ? a.y - 64 - hh : a.y + s + 10;

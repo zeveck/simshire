@@ -11,7 +11,7 @@ import { drawWorld, updateWalkers, miniMap, foot, outlinedHomes, chunkStats } fr
 import * as Cam from './camera.js';
 import { cam, TS, VIEW } from './camera.js';
 import { pad, BTN } from './gamepad.js';
-import { startPad, padTick, drawPad, drawPadCursor, drawPadStrip, drawPadHelp, drawPadLost, stripTool } from './padplay.js';
+import { startPad, padTick, drawPad, drawPadCursor, drawKeyCursor, drawPadStrip, drawPadHelp, drawPadLost, stripTool } from './padplay.js';
 const MX = VIEW.x, MY = VIEW.y; // the map viewport's top-left (logical px)
 const tileWorld = (t, fy = 0.5) => ({ x: (t.x + 0.5) * TS, y: (t.y + fy) * TS });
 import { C, FONT, TITLE_FONT, text, wrap, measure, rr, panel, heart, moodIcon, tickMark, resIcon, folkIcon, roofsIcon,
@@ -891,6 +891,7 @@ function drawPlay() {
   drawHint();
   drawOutlinePill();
   drawPadCursor(ctx);
+  drawKeyCursor(ctx);
   drawBanner();
   drawToast();
   drawCard();
