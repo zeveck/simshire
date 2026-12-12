@@ -157,7 +157,7 @@ function go(screen) {
 function startLevel(i, fromSave = null) {
   g.sim = fromSave ? S.deserialize(fromSave) : S.newState(i);
   g.waiting = !fromSave || g.sim.day === 0;
-  g.tab = 0; g.tool = null; g.sel = null; g.hover = null; g.card = null; g.acc = 0; g.speed = 1;
+  g.tab = 0; g.tool = null; g.sel = null; g.hover = null; g.cursor = null; g.card = null; g.acc = 0; g.speed = 1;
   g.walkers = new Map(); g.born = new Map(); g.party = null; g.gathering = null; g.outlines = false; g.banner = null; g.toast = null; g.hintHidden = false;
   FX.clear();
   startCamera();

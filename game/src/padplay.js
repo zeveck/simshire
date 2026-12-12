@@ -302,9 +302,10 @@ function cornerMarks(ctx, t) {
   ctx.restore();
   return { a, s };
 }
-// The keyboard's tile cursor: with a building picked its preview marks the tile, so only with none.
+// The keyboard's tile cursor: with a building picked its preview marks the tile (except in the
+// overview, which draws no preview), so then it needs none.
 export function drawKeyCursor(ctx) {
-  if (pad.on || !g.cursor || g.tool || !onMap() || Cam.isOverview()) return;
+  if (pad.on || !g.cursor || (g.tool && !Cam.isOverview()) || !onMap()) return;
   cornerMarks(ctx, g.cursor);
 }
 export function drawPadCursor(ctx) {
