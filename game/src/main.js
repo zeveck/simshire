@@ -21,7 +21,8 @@ const LW = 1440, LH = 720, DAY = 3;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const params = new URLSearchParams(location.search);
-const isTouch = matchMedia('(pointer: coarse)').matches;
+// Windows is a computer, whatever its browser says about touch (Chrome there can claim a touchscreen that isn't there, and no mouse)
+const isTouch = !/Windows NT/.test(navigator.userAgent) && matchMedia('(pointer: coarse)').matches;
 // Names are the full ones everywhere (palette, intros, folk book, cards); a long one goes on two lines.
 const LABEL = k => ({ forest: 'Forest', water: 'Water', rock: 'Rock', neighbours: 'Neighbours' })[k] || (B[k] && B[k].name) || k;
 // Split a name to fit w: one line if it fits, else two (at a space, or a hyphen inside one long word).
