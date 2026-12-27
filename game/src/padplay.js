@@ -182,6 +182,10 @@ function goals() {
 }
 
 // ---------- buttons ----------
+// Create went down, and hasn't opened the report. A tap changes the speed, as it's let go (padTick);
+// held for a second, it opens "Report a bug" (vendor/report.js).
+let createDown = false;
+const reportOpen = () => !!window.gameReport?.isOpen();
 function mapButton(i) {
   if (i === CONFIRM) {
     const t = tile(); show();
@@ -202,7 +206,7 @@ function shared(i) {
     if (!h.zoomStep(i === R2 ? -1 : 1, ...at)) A.sfx('sfx-cant');
     else cur.follow = true;
   }
-  else if (i === CREATE) h.cycleSpeed();
+  else if (i === CREATE) createDown = true;
   else if (i === OPTIONS) h.openPause();
   else if (i === R3) goals();
 }
@@ -217,7 +221,7 @@ function menuButton(i) {
   else if (i === BACK || i === SQUARE) { g.padMenu = false; A.sfx('sfx-click'); }
   else if (i === L1 || i === R1) setTab(i === R1 ? 1 : -1);
   else if (i === TRIANGLE) { g.padMenu = false; h.selectTool('clear'); }
-  else if (i === CREATE) h.cycleSpeed();
+  else if (i === CREATE) createDown = true;
   else if (i === R3) { g.padMenu = false; goals(); }
   else if (i === OPTIONS) h.openPause();
 }
@@ -245,10 +249,10 @@ function setOn(v) {
 // Whatever the player touched last: keys or a mouse take the prompts back (a nudge of the table isn't a mouse).
 let moved = 0;
 function hands(kind) { g.lastInput = kind; g.padLost = false; setOn(false); }
-addEventListener('keydown', e => { if (g && e.isTrusted) hands('keyboard'); }, true);
-addEventListener('pointerdown', e => { if (g && e.isTrusted) hands(e.pointerType === 'mouse' ? 'mouse' : 'touch'); }, true);
+addEventListener('keydown', e => { if (g && e.isTrusted && !reportOpen()) hands('keyboard'); }, true);
+addEventListener('pointerdown', e => { if (g && e.isTrusted && !reportOpen()) hands(e.pointerType === 'mouse' ? 'mouse' : 'touch'); }, true);
 addEventListener('pointermove', e => {
-  if (!pad.on || !e.isTrusted) { moved = 0; return; }
+  if (!pad.on || !e.isTrusted || reportOpen()) { moved = 0; return; }
   moved += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
   if (moved > 12) { moved = 0; hands('mouse'); }
 }, true);
@@ -261,12 +265,14 @@ export function padTick(ms, dt) {
     setOn(false);
     if (g.screen === 'play') { h.openPause(); g.padLost = true; }
   }
+  if (!pad.connected || reportOpen()) createDown = false;
   if (!pad.connected) return;
+  if (createDown && !pad.held[CREATE]) { createDown = false; h.cycleSpeed(); }
   if (g.padLost) g.padLost = false;
   const wasOn = pad.on;
   if (r.used) { if (!wasOn) g.lastInput = 'gamepad'; setOn(true); if (r.pressed.length || r.dir) h.wake(); }
   if (!pad.on) return;
-  if (h.report?.isOpen) { if (r.pressed.includes(BACK)) h.report.close(); pad.waitLetGo = true; return; }
+  if (reportOpen()) { pad.waitLetGo = true; return; }   // the form reads the controller itself
   if (g.sim && cur.sim !== g.sim) { const w = g.sim.b.find(b => b.kind === 'well'); put(w); cur.follow = false; lastTool = null; tag = null; }
   const enter = () => { const s = scopeNow(); if (s !== scope) scopeChanged(s); };
   enter();
@@ -354,7 +360,7 @@ const HELP = [['lstick', 'or d-pad: move'], ['bottom', 'Build, look'], ['left', 
   ['rstick', 'Move the map'], ['l2r2', 'Zoom'], ['create', 'Speed'], ['r3', 'Goals'], ['options', 'Pause']];
 export function drawPadHelp(ctx) {
   if (!pad.connected) return;
-  const x = 300, y = 602, w = 1110, hh = 112, line = list => list.map(([b, s]) => (BTN[b] || BTN[b.slice(0, 2)] + BTN[b.slice(2)]) + ' ' + s);
+  const x = 300, y = 602, w = 1110, hh = 112, line = list => list.map(([b, s]) => (BTN[b] || BTN[b.slice(0, 2)] + BTN[b.slice(2)]) + ' ' + s + (b === 'create' && window.gameReport?.shown() ? ' (hold: report a bug)' : ''));
   panel(ctx, x, y, w, hh, { r: 20, lw: 3 });
   [line(HELP.slice(0, 6)), line(HELP.slice(6))].forEach((row, k) => {
     const ws = row.map(s => measure(ctx, s, 25, 500)), gap = (w - 44 - ws.reduce((a, b) => a + b, 0)) / (row.length - 1);

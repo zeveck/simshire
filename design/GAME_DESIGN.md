@@ -655,7 +655,8 @@ Controller (PlayStation names; Xbox and Nintendo ones show on theirs):
 | Pan | Right stick (the cursor keeps its place on screen) |
 | Zoom out / in | L2 / R2, about the cursor |
 | Goals card | R3, on the first goal still to meet |
-| Speed | Create |
+| Speed | Create, as it's let go |
+| Report a bug | Hold Create for a second, anywhere |
 | Pause | Options |
 | Menus and cards | Stick or d-pad moves the highlight, ✕ presses, ○ goes back. A card with nothing to choose closes when the stick is pushed |
 

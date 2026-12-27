@@ -53,48 +53,26 @@ if (g.slot !== null) g.save = Save.normalize(Save.saves.load(g.slot));
 const REDRAWN = 'The valleys were redrawn bigger, so the level you were on starts fresh. Your unlocked levels are kept.';
 
 // ---------------- "Report a bug" (gh-feedback, in vendor/) ----------------
-// Files a GitHub issue from the player's own account, with the game's details and a picture of the moment.
-const fb = document.getElementById('report');
-const FB_KEY = 'sim-shire-feedback';
-if (params.has('feedback')) {
-  try { if (params.get('feedback') === 'off') localStorage.removeItem(FB_KEY); else localStorage.setItem(FB_KEY, '1'); } catch (err) {}
-}
-const FEEDBACK = 'on';
-const showReport = !!fb?.getAttribute('repo') &&
-  (FEEDBACK === 'on' || (() => { try { return localStorage.getItem(FB_KEY) === '1'; } catch (err) { return false; } })());
-// The player is typing a report (focus is in the form, or the event came from it): the game leaves the input alone.
-const reportOpen = e => !!fb && ((e && e.composedPath?.().includes(fb)) || document.activeElement === fb);
-// The picture sent with a report: the last game frame, taken as the game pauses, before the pause menu is drawn.
-let pauseShot = null;
-function snapshot() { pauseShot = new Promise(r => canvas.toBlob(r, 'image/png')); }
-const reportErrors = [];
-const keepError = m => { reportErrors.push(String(m).replace(/\s+/g, ' ').slice(0, 200)); reportErrors.splice(0, reportErrors.length - 5); };
-addEventListener('error', e => keepError(e.message));
-addEventListener('unhandledrejection', e => keepError(e.reason?.message ?? e.reason));
-const flat = v => String(v).replace(/\s+/g, ' ');
-if (fb) {
-  fb.getScreenshot = () => (g.screen === 'play' && g.modal && pauseShot) || new Promise(r => canvas.toBlob(r, 'image/png'));
-  fb.getContext = () => {
-    const s = g.sim, st = s ? stateObj() : null;
-    return {
-      game: 'Sim Shire',
-      address: location.origin + location.pathname,
-      updated: document.lastModified,
-      build: window.desktop ? `desktop app (${window.desktop.platform})` : 'web',
-      browser: navigator.userAgent,
-      screen: `${innerWidth}x${innerHeight} @${devicePixelRatio}x`,
-      input: g.lastInput === 'gamepad' ? 'controller: ' + pad.id : g.lastPointer || (isTouch ? 'touch' : 'keyboard/mouse'),
-      state: flat(JSON.stringify(st ? { screen: g.screen, modal: g.modal, level: st.level, day: st.day, pop: st.pop, harmony: st.harmony,
+// The plumbing (the shortcut, holding Create, the details, the errors) is vendor/report.js.
+const report = window.gameReport;
+report?.setup({
+  game: 'Sim Shire', key: 'sim-shire', visibility: 'on',
+  state: () => {
+    const st = g.sim ? stateObj() : null;
+    return { screen: g.screen, modal: g.modal,
+      ...(st && { level: st.level, day: st.day, pop: st.pop, harmony: st.harmony,
         food: st.food, wood: st.wood, stone: st.stone, speed: st.speed, tool: st.tool, buildings: st.buildings,
-        goals: st.goals.map(x => x.id + (x.met ? ':met' : ':' + x.value + '/' + x.target)).join(',') } : { screen: g.screen, modal: g.modal })),
-      errors: reportErrors.join(' | ') || 'none',
-    };
-  };
-  if (window.desktop) fb.openLink = url => { window.open(url, '_blank'); return true; };
-}
-function openReport() { g.down = null; g.hover = null; fb?.open(); }
-// Ctrl+Shift+F (set up in index.html) pauses the game the usual way first.
-window.reportShortcut = () => { if (g.screen === 'play' && !g.frozen) openPause(); g.down = null; };
+        goals: st.goals.map(x => x.id + (x.met ? ':met' : ':' + x.value + '/' + x.target)).join(',') }),
+      input: g.lastInput === 'gamepad' ? 'controller: ' + pad.id : g.lastPointer || (isTouch ? 'touch' : 'keyboard/mouse') };
+  },
+  pause: () => { if (g.screen === 'play' && !g.frozen) openPause(); },
+  grab: () => new Promise(r => canvas.toBlob(r, 'image/png')),
+  releaseAll: () => { ptrs.clear(); pinch = null; tapsBlocked = false; g.down = null; g.hover = null; },
+});
+const showReport = () => !!report?.shown();
+// The player is typing a report: the game leaves the input alone.
+const reportOpen = e => !!report?.isOpen() || !!e?.composedPath?.().some(n => n.id === 'report');
+const openReport = () => report?.open();
 
 // ---------------- scaling ----------------
 let scale = 1, offX = 0, offY = 0, dpr = 1;
@@ -149,7 +127,7 @@ function setMusicFor(screen) {
 }
 function go(screen) {
   if (screen !== 'party') g.party = null;
-  g.screen = screen; g.modal = null; g.card = null; pauseShot = null;
+  g.screen = screen; g.modal = null; g.card = null; report?.resumed();
   if (screen !== 'play') g.gathering = null; // leaving mid-gathering: the moment doesn't play on another screen
   setMusicFor(screen); A.duck(false);
 }
@@ -545,8 +523,8 @@ function toggleMute() {
   if (!m) A.sfx('sfx-click');
 }
 function cycleSpeed() { g.speed = g.speed >= 3 ? 1 : g.speed + 1; A.sfx('sfx-click'); }
-function openPause() { if (g.screen !== 'play' || g.modal) return; snapshot(); g.modal = 'pause'; g.tool = g.tool; A.duck(true); }
-function resume() { g.modal = null; pauseShot = null; A.duck(false); A.sfx('sfx-click'); }
+function openPause() { if (g.screen !== 'play' || g.modal) return; report?.snapshot(); g.modal = 'pause'; g.tool = g.tool; A.duck(true); }
+function resume() { g.modal = null; report?.resumed(); A.duck(false); A.sfx('sfx-click'); }
 function nextLevel() {
   const i = g.completeInfo.level + 1; A.sfx('sfx-click');
   if (i < LEVELS.length) { g.introLevel = i; go('intro'); A.sfx('sfx-unlock'); } else go('levels');
@@ -681,9 +659,9 @@ function drawTitle() {
   else go2('load', 'Load', cx, 370, 460, openLoad);
   go2('levels', 'Levels', cx, 470, half, () => go('levels'));
   go2('howto', 'How to play', cx + 460 - half, 470, half, () => { g.howtoBack = 'title'; go('howto'); });
-  if (showReport) go2('report', 'Report a bug', cx, 570, 460, openReport);
+  if (showReport()) go2('report', 'Report a bug', cx, 570, 460, openReport);
   muteButton(LW - 116, 16, 100, 100);
-  if (!audio.ctx || (pad.on && audio.ctx.state !== 'running')) text(ctx, pad.on ? 'Press any key for sound' : 'Tap or press any key or button for sound', LW / 2, showReport ? 694 : 600, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
+  if (!audio.ctx || (pad.on && audio.ctx.state !== 'running')) text(ctx, pad.on ? 'Press any key for sound' : 'Tap or press any key or button for sound', LW / 2, showReport() ? 694 : 600, { size: 26, align: 'center', color: C.ink, stroke: '#fff4d8', sw: 6 });
 }
 
 function drawLevels() {
@@ -1412,8 +1390,8 @@ function drawPause() {
   textButton('tolevels', 'Levels', 728, y0 + 2 * dy, 312, 96, () => { A.sfx('sfx-click'); persist(); go('levels'); });
   textButton('music', 'Music: ' + (audio.musicMuted ? 'off' : 'on'), 400, y0 + 3 * dy, 312, 96, () => { audio.musicMuted = !audio.musicMuted; A.applyMute(); Save.storeSettings(audio); A.sfx('sfx-click'); });
   textButton('sound', 'Sound: ' + (audio.sfxMuted ? 'off' : 'on'), 728, y0 + 3 * dy, 312, 96, () => { audio.sfxMuted = !audio.sfxMuted; A.applyMute(); Save.storeSettings(audio); A.sfx('sfx-click'); });
-  textButton('saveas', 'Save as new', showReport ? 400 : 564, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); saveAsNew(); });
-  if (showReport) textButton('report', 'Report a bug', 728, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); openReport(); });
+  textButton('saveas', 'Save as new', showReport() ? 400 : 564, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); saveAsNew(); });
+  if (showReport()) textButton('report', 'Report a bug', 728, y0 + 4 * dy, 312, 96, () => { A.sfx('sfx-click'); openReport(); });
 }
 function drawRestart() {
   modalFrame('Start over?');
@@ -1630,7 +1608,7 @@ window.__game = {
 };
 
 // ---------------- controller (padplay.js) ----------------
-startPad({ g, report: fb, mapActive, mapTap, tryAction, cancelTool, selectTool, zoomStep, nearestVisibleTile, chipTap, cycleSpeed,
+startPad({ g, mapActive, mapTap, tryAction, cancelTool, selectTool, zoomStep, nearestVisibleTile, chipTap, cycleSpeed,
   openPause, resume, finishGathering, scrollCard, loadRows,
   wake() { A.unlock(); if (!audio.track) setMusicFor(g.screen); },
   showLoadRow(i) { const top = i * LIST.row, sc = g.loadScroll || 0; if (top < sc) g.loadScroll = top; else if (top + LIST.row > sc + LIST.h) scrollLoad(top + LIST.row - LIST.h - sc); },

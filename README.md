@@ -85,12 +85,12 @@ everyone near it and calms their fear of the dragon.
   | Right stick | Move the map |
   | L2 / R2 | Zoom out / in |
   | R3 (click the right stick) | Goals |
-  | Create | Speed |
+  | Create | Speed (hold it for a second to report a bug) |
   | Options | Pause |
 
 - **Pause:** P. **Speed:** F (1x, 2x, 3x). **Mute:** M.
-- Found a bug? Pause and pick "Report a bug", or press Ctrl+Shift+F (you'll
-  need a GitHub account).
+- Found a bug? Pause and pick "Report a bug", press Ctrl+Shift+F, or hold
+  Create on a controller for a second.
 - On a phone, hold it sideways. You can install it from your browser's menu
   to play full screen, even offline.
 
